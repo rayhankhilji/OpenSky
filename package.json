@@ -1,0 +1,33 @@
+{
+  "name": "opensky",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenSky - a free, open-source, browser-based multiplayer flight simulator built on CesiumJS.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c blue,green \"node --watch server/index.js\" \"vite\"",
+    "dev:client": "vite",
+    "dev:server": "node --watch server/index.js",
+    "build": "tsc --noEmit && vite build",
+    "start": "node server/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "data:airports": "node scripts/build-airports.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "cesium": "^1.148.1",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "gltf-validator": "^2.0.0-dev.3.10",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-static-copy": "^4.1.1",
+    "vitest": "^5.1.2"
+  }
+}
