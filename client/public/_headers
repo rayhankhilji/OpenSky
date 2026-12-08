@@ -1,0 +1,14 @@
+# Cache rules for Workers Static Assets (parsed by Cloudflare, not served; ignored by other hosts).
+# Vite output has content hashes in its file names: cache forever.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Cesium runtime (workers, widgets, textures): versioned with the cesium package, not hashed.
+/cesium/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/data/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/*
+  X-Content-Type-Options: nosniff

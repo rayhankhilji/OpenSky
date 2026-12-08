@@ -18,7 +18,9 @@ import { NavDisplay, type Traffic } from './ui/navDisplay';
 import { PrimaryFlightDisplay } from './ui/pfd';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
 import { AirportRenderer, bestRunway, destination, distance, loadAirports, runwayStart, type Airport, type RunwayStart } from './world/airports';
+import { CityLayer } from './world/osm/cityLayer';
 import { fromCart, toCart, World } from './world/world';
+import { CockpitRenderer } from './cockpit';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -42,10 +44,12 @@ class Game {
   audio = new FlightAudio();
   net = new Multiplayer(multiplayerUrl());
   airports!: AirportRenderer;
+  city!: CityLayer;
 
   def: AircraftDef = aircraftById(this.settings.aircraft);
   fm: FlightModel | null = null;
   visual: AircraftVisual | null = null;
+  cockpit: CockpitRenderer | null = null;
   env: PhysEnv | null = null;
   tel: Telemetry | null = null;
   remotes = new Map<number, RemoteVisual>();
@@ -70,7 +74,9 @@ class Game {
     const scene = this.world.scene;
     this.labels = scene.primitives.add(new Cesium.LabelCollection({ scene }));
     this.airports = new AirportRenderer(scene, () => scene.terrainProvider);
+    this.city = new CityLayer(scene, { sampleHeights: (ll) => this.world.sampleHeights(ll) });
     this.camera = new CameraController(scene.camera);
+    this.cockpit = new CockpitRenderer(scene);
     this.controls = new Controls(scene.canvas);
     this.controls.onAction = (a, shift) => this.onAction(a, shift);
     this.hud = new Hud(this.ap);
@@ -481,6 +487,7 @@ class Game {
 
   private frame(): void {
     const now = performance.now();
+    this.city.update(this.world.scene.camera.positionWC, now);
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     this.fpsAcc.t += dt;
@@ -492,6 +499,7 @@ class Game {
 
     const fm = this.fm;
     if (!fm || !this.flying || this.spawning) {
+      this.cockpit?.setActive(false);
       this.menuBackdrop(dt);
       this.updateRemotes(now, null);
       return;
@@ -543,6 +551,9 @@ class Game {
     };
     this.visual?.setCockpitView(this.camera.mode === 'cockpit');
     this.visual?.update(vs, now / 1000);
+    this.cockpit?.setAircraft(def);
+    this.cockpit?.setActive(this.camera.mode === 'cockpit');
+    this.cockpit?.update({ pos: fm.pos, q: fm.q, tel, inputs: this.controls.inputs, ap: this.ap }, now / 1000);
 
     // Camera.
     const groundH = tel.altitude - tel.agl - FlightModel.groundHeight(def);

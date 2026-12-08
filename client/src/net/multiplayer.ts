@@ -59,17 +59,72 @@ interface Snapshot {
   s: NetState;
 }
 
+/** Interpolation delay bounds (ms). The delay adapts per player to the spacing of their updates. */
+const MIN_DELAY = 150;
+const MAX_DELAY = 3000;
+/** Delay = DELAY_FACTOR x median update interval + DELAY_MARGIN (jitter allowance). */
+const DELAY_FACTOR = 1.6;
+const DELAY_MARGIN = 60;
+/** How fast the playback delay may change: 0.25 = remote playback runs at 75-125 % speed while adapting. */
+const DELAY_SLEW = 0.25;
+
 export class RemotePlayer {
   info: PlayerInfo;
   snaps: Snapshot[] = [];
   lastSeen = 0;
   propAngle = 0;
+  /** Current playback delay behind the sender (ms) and the value it is easing towards. */
+  delay = 1000;
+  targetDelay = 1000;
+  private intervals: number[] = [];
+  private delayKnown = false;
+  private lastSample = 0;
+
   constructor(info: PlayerInfo) {
     this.info = info;
   }
 
-  /** Interpolated state at local time `t` (ms). Uses cubic Hermite on position with velocities. */
-  sample(t: number): NetState | null {
+  /** Add a snapshot stamped with the estimated local send time; updates the adaptive delay. */
+  push(t: number, s: NetState): boolean {
+    const last = this.snaps[this.snaps.length - 1];
+    if (last && t <= last.t) return false;
+    if (last) {
+      const dt = t - last.t;
+      if (dt < 10_000) {
+        this.intervals.push(dt);
+        if (this.intervals.length > 9) this.intervals.shift();
+        const sorted = [...this.intervals].sort((a, b) => a - b);
+        const median = sorted[sorted.length >> 1];
+        this.targetDelay = Math.min(MAX_DELAY, Math.max(MIN_DELAY, median * DELAY_FACTOR + DELAY_MARGIN));
+        if (!this.delayKnown) {
+          this.delay = this.targetDelay;
+          this.delayKnown = true;
+        }
+      }
+    }
+    // Teleports (respawn) reset the buffer instead of interpolating across the globe.
+    if (last && vlen(vsub(s.pos, last.s.pos)) > 5000) this.snaps = [];
+    this.snaps.push({ t, s });
+    while (this.snaps.length > 30) this.snaps.shift();
+    return true;
+  }
+
+  /** Newest known position (ECEF), or null. */
+  latestPos(): V3 | null {
+    return this.snaps.length ? this.snaps[this.snaps.length - 1].s.pos : null;
+  }
+
+  /**
+   * Interpolated state for local time `now` (ms, performance.now()). The player's own adaptive delay is
+   * applied here. Uses cubic Hermite on position with velocities.
+   */
+  sample(now: number): NetState | null {
+    if (this.lastSample) {
+      const step = Math.min(250, Math.max(0, now - this.lastSample)) * DELAY_SLEW;
+      this.delay += Math.max(-step, Math.min(step, this.targetDelay - this.delay));
+    }
+    this.lastSample = now;
+    const t = now - this.delay;
     const s = this.snaps;
     if (!s.length) return null;
     if (t <= s[0].t) return s[0].s;
@@ -111,8 +166,22 @@ export interface ChatMessage {
   self?: boolean;
 }
 
-/** Interpolation delay behind real time (ms): two server ticks plus jitter margin. */
-const INTERP_DELAY = 220;
+/**
+ * Adaptive send rate. Every message costs server budget, so send only as often as anyone can see:
+ * fast when another pilot is close, slow when everyone is far away, a trickle when alone.
+ */
+const SEND_NEAR_MS = 200; // 5 Hz with another pilot within NEAR_PLAYER_M
+const SEND_FAR_MS = 1000; // 1 Hz when others are online but farther away
+const SEND_ALONE_MS = 3000; // every 3 s when nobody else is online
+const NEAR_PLAYER_M = 30_000;
+/** Send at once (but not faster than near rate) after a jump this large, e.g. a respawn. */
+const TELEPORT_M = 5000;
+/** Keep-alive while idle (menu): answered by the server without waking it (auto-response). */
+const KEEPALIVE_MS = 120_000;
+const KEEPALIVE_MSG = '{"t":"ping"}';
+/** Reconnect backoff (ms). Each attempt costs a request, so back off firmly. */
+const RETRY_BASE = 2000;
+const RETRY_MAX = 60_000;
 
 export class Multiplayer {
   status: NetStatus = 'offline';
@@ -120,6 +189,8 @@ export class Multiplayer {
   myId = -1;
   myCallsign = '';
   online = 0;
+  /** If the server's daily quota is used up: epoch ms when multiplayer comes back. */
+  restingUntil = 0;
   readonly players = new Map<number, RemotePlayer>();
   onChat: (m: ChatMessage) => void = () => {};
   onJoin: (p: RemotePlayer) => void = () => {};
@@ -132,7 +203,11 @@ export class Multiplayer {
   private hello: { callsign: string; aircraft: string; livery: string } | null = null;
   private retry = 0;
   private retryTimer: number | null = null;
+  private keepaliveTimer: number | null = null;
   private lastSend = 0;
+  private lastSentPos: V3 | null = null;
+  private lastTx = 0;
+  private noRetry = false;
   private clockOffset: number | null = null; // serverTime - localTime
 
   constructor(private url: string) {}
@@ -143,11 +218,20 @@ export class Multiplayer {
       if (this.ws.readyState === WebSocket.OPEN) this.sendRaw({ t: 'meta', aircraft, livery, callsign });
       return;
     }
+    // Pointless while the server is resting or our version is outdated; open() reschedules either way.
+    if (this.noRetry || Date.now() < this.restingUntil) return;
+    // An explicit (user-driven) connect skips the remaining backoff of a pending reconnect.
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.open();
   }
 
   private open(): void {
+    this.retryTimer = null;
     if (!this.hello) return;
+    if (Date.now() < this.restingUntil) {
+      this.scheduleReconnect();
+      return;
+    }
     this.setStatus('connecting', 'Connecting…');
     let ws: WebSocket;
     try {
@@ -158,27 +242,42 @@ export class Multiplayer {
     }
     this.ws = ws;
     ws.onopen = () => {
-      this.retry = 0;
       this.sendRaw({ t: 'hello', v: PROTOCOL_VERSION, ...this.hello });
+      this.keepaliveTimer = window.setInterval(() => {
+        if (performance.now() - this.lastTx > KEEPALIVE_MS) this.sendText(KEEPALIVE_MSG);
+      }, 5000);
     };
     ws.onmessage = (e) => this.handle(e.data);
     ws.onclose = () => {
+      if (this.keepaliveTimer !== null) clearInterval(this.keepaliveTimer);
+      this.keepaliveTimer = null;
       for (const p of this.players.values()) this.onLeave(p);
       this.players.clear();
       this.myId = -1;
       this.ws = null;
       if (this.status !== 'error') this.setStatus('offline', 'Offline – reconnecting');
-      const delay = Math.min(30000, 1500 * 2 ** this.retry++);
-      this.retryTimer = window.setTimeout(() => this.open(), delay);
+      this.scheduleReconnect();
     };
     ws.onerror = () => {
       /* close follows */
     };
   }
 
+  /** Reconnect with exponential backoff + jitter; after a quota refusal, not before the reset time. */
+  private scheduleReconnect(): void {
+    if (!this.hello || this.noRetry || this.retryTimer !== null) return;
+    let delay = Math.min(RETRY_MAX, RETRY_BASE * 2 ** this.retry++) * (0.75 + Math.random() * 0.5);
+    const resting = this.restingUntil - Date.now();
+    // Spread reconnects over the first minutes after the reset so pilots don't all arrive at once.
+    if (resting > 0) delay = resting + 5000 + Math.random() * 120_000;
+    // Timers this long can be clamped/throttled by browsers; re-check periodically instead.
+    this.retryTimer = window.setTimeout(() => this.open(), Math.min(delay, 10 * 60_000));
+  }
+
   disconnect(): void {
     this.hello = null;
-    if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.ws?.close();
   }
 
@@ -188,23 +287,45 @@ export class Multiplayer {
     this.onStatus();
   }
 
+  private sendText(data: string): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(data);
+      this.lastTx = performance.now();
+    }
+  }
+
   private sendRaw(msg: unknown): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    this.sendText(JSON.stringify(msg));
   }
 
   setAircraft(aircraft: string, livery: string): void {
     if (this.hello) Object.assign(this.hello, { aircraft, livery });
     this.sendRaw({ t: 'meta', aircraft, livery });
+    this.lastSend = 0; // the server forgets our state on meta: resend promptly
   }
 
   chat(text: string): void {
     this.sendRaw({ t: 'chat', text });
   }
 
-  /** Send our state at ~10 Hz. */
+  /** Current state send interval (ms) for an aircraft at `pos`. */
+  sendInterval(pos: V3): number {
+    if (this.players.size === 0) return SEND_ALONE_MS;
+    for (const p of this.players.values()) {
+      const q = p.latestPos();
+      if (q && vlen(vsub(q, pos)) < NEAR_PLAYER_M) return SEND_NEAR_MS;
+    }
+    return SEND_FAR_MS;
+  }
+
+  /** Send our state at an adaptive rate (see sendInterval). */
   sendState(now: number, s: NetState): void {
-    if (this.myId < 0 || now - this.lastSend < 100) return;
+    if (this.myId < 0) return;
+    const since = now - this.lastSend;
+    const jumped = this.lastSentPos !== null && vlen(vsub(s.pos, this.lastSentPos)) > TELEPORT_M;
+    if (since < this.sendInterval(s.pos) && !(jumped && since >= SEND_NEAR_MS)) return;
     this.lastSend = now;
+    this.lastSentPos = { ...s.pos };
     this.sendRaw({ t: 's', d: encodeState(s) });
   }
 
@@ -220,6 +341,9 @@ export class Multiplayer {
       case 'welcome':
         this.myId = msg.id;
         this.myCallsign = msg.callsign;
+        this.retry = 0; // only a real welcome resets the backoff (not a socket that opens and is refused)
+        this.restingUntil = 0;
+        this.lastSend = 0;
         for (const p of msg.players as PlayerInfo[]) this.addPlayer(p);
         this.online = msg.players.length + 1;
         this.setStatus('online', 'Online');
@@ -229,6 +353,7 @@ export class Multiplayer {
         this.addPlayer(msg.p);
         this.online++;
         this.onStatus();
+        this.lastSend = 0; // let the newcomer see us right away
         break;
       case 'leave': {
         const p = this.players.get(msg.id);
@@ -261,7 +386,14 @@ export class Multiplayer {
         this.onChat({ from: msg.from, text: msg.text, sys: !!msg.sys, self: msg.id === this.myId });
         break;
       case 'error':
-        this.setStatus('error', msg.message);
+        if (msg.code === 'quota') {
+          const retryAt = Number(msg.retryAt);
+          this.restingUntil = Number.isFinite(retryAt) && retryAt > Date.now() ? retryAt : Date.now() + 60 * 60_000;
+          this.setStatus('error', 'Multiplayer resting until 00:00 UTC');
+        } else {
+          if (msg.code === 'version') this.noRetry = true; // only a page reload helps
+          this.setStatus('error', msg.message);
+        }
         this.onChat({ sys: true, text: msg.message });
         break;
       case 'snap': {
@@ -272,14 +404,7 @@ export class Multiplayer {
           const p = this.players.get(row[0]);
           if (!p) continue;
           const sentLocal = msg.s - row[1] - this.clockOffset;
-          const s = decodeState(row, 2);
-          const last = p.snaps[p.snaps.length - 1];
-          if (last && sentLocal <= last.t) continue;
-          // Teleports (respawn) reset the buffer instead of interpolating across the globe.
-          if (last && vlen(vsub(s.pos, last.s.pos)) > 5000) p.snaps = [];
-          p.snaps.push({ t: sentLocal, s });
-          p.lastSeen = now;
-          while (p.snaps.length > 30) p.snaps.shift();
+          if (p.push(sentLocal, decodeState(row, 2))) p.lastSeen = now;
         }
         break;
       }
@@ -293,8 +418,11 @@ export class Multiplayer {
     this.onJoin(p);
   }
 
-  /** Time at which remote aircraft should be rendered. */
+  /**
+   * Time to pass to RemotePlayer.sample(). Each remote player applies its own adaptive
+   * interpolation delay inside sample(), so this is simply the current local time.
+   */
   renderTime(now: number): number {
-    return now - INTERP_DELAY;
+    return now;
   }
 }

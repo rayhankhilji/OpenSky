@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <base href="/" />
+    <title>OpenSky OSM city layer test</title>
+    <style>
+      html, body, #globe { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+      #credits { position: absolute; bottom: 0; left: 0; font: 11px sans-serif; color: #ccc; }
+      #stats { position: absolute; top: 4px; left: 4px; font: 12px monospace; color: #fff; text-shadow: 0 0 3px #000; }
+    </style>
+  </head>
+  <body>
+    <div id="globe"></div>
+    <div id="credits"></div>
+    <pre id="stats"></pre>
+    <script type="module" src="/src/world/osm/dev.ts"></script>
+  </body>
+</html>

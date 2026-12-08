@@ -13,7 +13,10 @@
     "start": "node server/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "data:airports": "node scripts/build-airports.mjs"
+    "data:airports": "node scripts/build-airports.mjs",
+    "typecheck:worker": "tsc -p worker/tsconfig.json",
+    "dev:cf": "wrangler dev",
+    "deploy": "vite build && wrangler deploy"
   },
   "engines": {
     "node": ">=20"
@@ -22,12 +25,18 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@mapbox/vector-tile": "^3.0.0",
+    "@types/three": "^0.187.0",
     "cesium": "^1.148.1",
     "concurrently": "^10.1.0",
     "gltf-validator": "^2.0.0-dev.3.10",
+    "pbf": "^5.2.1",
+    "three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vite-plugin-static-copy": "^4.1.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.0"
   }
 }

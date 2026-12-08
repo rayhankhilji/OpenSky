@@ -1,0 +1,36 @@
+// Cloudflare deployment: Worker + one Durable Object (multiplayer) + Workers Static Assets (client).
+// Designed to stay inside the Workers Free plan's daily limits and the Paid plan's included usage.
+// Deploy: npm run deploy   Local: npm run dev:cf (after a vite build)
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "opensky",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Only these paths invoke the Worker; every other asset request is free and never runs the script.
+    "run_worker_first": ["/ws", "/health"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "SkyRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SkyRoom"] }],
+  "vars": {
+    // Daily cost guard (resets 00:00 UTC). Billed Durable Object requests per day at the cap:
+    // 600000 / 20 (WebSocket message ratio) + 2000 connections = 32000/day -> 992000 in a 31-day month,
+    // under the Paid plan's 1M included requests/month and the Free plan's 100000 requests/day.
+    "DAILY_MESSAGE_BUDGET": "600000",
+    "DAILY_CONNECTION_BUDGET": "2000",
+    "MAX_PLAYERS": "100",
+    "MOTD": "Welcome to OpenSky! Press T to chat, H for help.",
+    "ALLOWED_ORIGINS": ""
+  },
+  // Nothing metered: no Workers Logs / traces, no Logpush, no cron triggers, no KV/R2/D1.
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false }, "traces": { "enabled": false } },
+  "logpush": false,
+  "upload_source_maps": false
+}

@@ -17,10 +17,17 @@ export interface Terrarium {
    * globe happens to be rendering. Requests full-detail data around the point when missing.
    */
   heightAt(lonDeg: number, latDeg: number): number | undefined;
+  /**
+   * Batched terrain heights (m) for [lon0, lat0, lon1, lat1, ...] (degrees) from full-detail
+   * (z15) tiles, with its own cache. NaN where the data could not be loaded.
+   */
+  sampleHeights(lonlat: Float64Array): Promise<Float64Array>;
 }
 
 const PHYS_ZOOM = 15;
 const PHYS_CACHE = 48;
+const SAMPLE_ZOOM = 15;
+const SAMPLE_CACHE = 96;
 
 export function createTerrarium(): Terrarium {
   const cache = new Map<string, Promise<Tile>>();
@@ -123,6 +130,57 @@ export function createTerrarium(): Terrarium {
     return d ? sample(d, X - tx, Y - ty) : undefined;
   };
 
+  // Batched sampling (city layer building bases etc.), separate LRU so it never evicts physics tiles.
+  const sampleCache = new Map<string, Promise<Tile>>();
+  const sampleTile = (x: number, y: number): Promise<Tile> => {
+    const key = `${x}/${y}`;
+    const p = phys.get(key);
+    if (p && p !== 'loading') return Promise.resolve(p);
+    const hit = sampleCache.get(key);
+    if (hit) {
+      sampleCache.delete(key);
+      sampleCache.set(key, hit);
+      return hit;
+    }
+    const req = fetchTile(SAMPLE_ZOOM, x, y);
+    sampleCache.set(key, req);
+    void req.then((d) => {
+      if (!d) sampleCache.delete(key); // retry on a later request
+    });
+    while (sampleCache.size > SAMPLE_CACHE) sampleCache.delete(sampleCache.keys().next().value!);
+    return req;
+  };
+
+  const sampleHeights = async (lonlat: Float64Array): Promise<Float64Array> => {
+    const n = lonlat.length >> 1;
+    const out = new Float64Array(n).fill(NaN);
+    const fx = new Float64Array(n);
+    const fy = new Float64Array(n);
+    const groups = new Map<string, { x: number; y: number; idx: number[] }>();
+    const zn = 1 << SAMPLE_ZOOM;
+    for (let i = 0; i < n; i++) {
+      const lat = Math.max(-85.05, Math.min(85.05, lonlat[2 * i + 1])) * (Math.PI / 180);
+      const X = ((lonlat[2 * i] + 180) / 360) * zn;
+      const Y = ((1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2) * zn;
+      const tx = Math.min(zn - 1, Math.max(0, Math.floor(X)));
+      const ty = Math.min(zn - 1, Math.max(0, Math.floor(Y)));
+      fx[i] = X - tx;
+      fy[i] = Y - ty;
+      const key = `${tx}/${ty}`;
+      let g = groups.get(key);
+      if (!g) groups.set(key, (g = { x: tx, y: ty, idx: [] }));
+      g.idx.push(i);
+    }
+    await Promise.all(
+      [...groups.values()].map(async (g) => {
+        const d = await sampleTile(g.x, g.y);
+        if (!d) return;
+        for (const i of g.idx) out[i] = sample(d, fx[i], fy[i]);
+      }),
+    );
+    return out;
+  };
+
   const provider = new Cesium.CustomHeightmapTerrainProvider({
     width: SAMPLES,
     height: SAMPLES,
@@ -161,5 +219,5 @@ export function createTerrarium(): Terrarium {
       });
     },
   });
-  return { provider, heightAt };
+  return { provider, heightAt, sampleHeights };
 }

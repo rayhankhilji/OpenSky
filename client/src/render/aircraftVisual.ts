@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { buildAircraftModel, type BuiltModel } from '../models/aircraftModels';
+import { loadAircraftModel, type BuiltModel } from '../models/aircraftModels';
 import { toGltf } from '../models/gltf';
 import { qrot, type Quat, type V3 } from '../sim/math';
 import { toCart } from '../world/world';
@@ -55,9 +55,10 @@ export function modelMatrixFor(pos: V3, q: Quat, result = new Cesium.Matrix4()):
 
 export class AircraftVisual {
   model: Cesium.Model | null = null;
-  readonly built: BuiltModel;
+  /** The generated model (available once the textures have been painted). */
+  built: BuiltModel | null = null;
   private nodes = new Map<string, Cesium.ModelNode>();
-  private url: string;
+  private url = '';
   private destroyed = false;
   private smoke: Cesium.ParticleSystem | null = null;
   private contrails: Cesium.ParticleSystem[] = [];
@@ -72,8 +73,6 @@ export class AircraftVisual {
     readonly liveryId: string,
     private opts: { local: boolean; enginePositions: V3[]; tail: V3 },
   ) {
-    this.built = buildAircraftModel(aircraftId, liveryId);
-    this.url = URL.createObjectURL(new Blob([this.built.glb], { type: 'model/gltf-binary' }));
     this.tailOffset = opts.tail;
     this.engineOffsets = opts.enginePositions;
     void this.load();
@@ -81,6 +80,10 @@ export class AircraftVisual {
 
   private async load(): Promise<void> {
     try {
+      const built = await loadAircraftModel(this.aircraftId, this.liveryId);
+      if (this.destroyed) return;
+      this.built = built;
+      this.url = URL.createObjectURL(new Blob([built.glb], { type: 'model/gltf-binary' }));
       const model = await Cesium.Model.fromGltfAsync({
         url: this.url,
         minimumPixelSize: this.opts.local ? 0 : 36,
@@ -104,11 +107,11 @@ export class AircraftVisual {
             /* node missing */
           }
         };
-        for (const a of this.built.articulations) collect(a.node);
-        [this.built.propBlur, this.built.propBlades, this.built.afterburner, ...this.built.strobes, ...this.built.beacons]
+        for (const a of built.articulations) collect(a.node);
+        [built.propBlur, built.propBlades, built.afterburner, ...built.strobes, ...built.beacons]
           .filter((n): n is string => !!n)
           .forEach(collect);
-        this.built.cockpitHide.forEach(collect);
+        built.cockpitHide.forEach(collect);
       });
     } catch (e) {
       console.error('Failed to load aircraft model', e);
@@ -121,7 +124,7 @@ export class AircraftVisual {
   setCockpitView(on: boolean): void {
     if (on === this.cockpitView) return;
     this.cockpitView = on;
-    if (!on) for (const n of this.built.cockpitHide) { const node = this.nodes.get(n); if (node) node.show = true; }
+    if (!on && this.built) for (const n of this.built.cockpitHide) { const node = this.nodes.get(n); if (node) node.show = true; }
   }
 
   setHidden(h: boolean): void {
@@ -135,7 +138,7 @@ export class AircraftVisual {
     if (model) {
       model.modelMatrix = this.matrix;
       model.show = !this.hidden;
-      if (this.nodes.size) this.animate(s, timeSec);
+      if (this.nodes.size && this.built) this.animate(this.built, s, timeSec);
     }
     this.updateParticles(s);
   }
@@ -149,9 +152,9 @@ export class AircraftVisual {
     node.matrix = Cesium.Matrix4.fromTranslationQuaternionRotationScale(new Cesium.Cartesian3(t[0], t[1], t[2]), q, new Cesium.Cartesian3(1, 1, 1));
   }
 
-  private animate(s: VisualState, t: number): void {
+  private animate(built: BuiltModel, s: VisualState, t: number): void {
     const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
-    for (const a of this.built.articulations) {
+    for (const a of built.articulations) {
       let angle = 0;
       let extra: V3 | undefined;
       switch (a.kind) {
@@ -197,10 +200,14 @@ export class AircraftVisual {
         case 'steer':
           angle = -(s.steerAngle[a.gearIndex ?? 0] ?? 0);
           break;
+        case 'oleo':
+          // Strut compression slides the lower gear (piston, axle, wheels) straight up.
+          extra = { x: 0, y: 0, z: -(s.gearCompression[a.gearIndex ?? 0] ?? 0) };
+          break;
         case 'gear': {
           angle = (1 - s.gearPos) * (a.retract ?? 0);
           const comp = s.gearCompression[a.gearIndex ?? 0] ?? 0;
-          extra = { x: 0, y: 0, z: -comp };
+          if (!a.oleo) extra = { x: 0, y: 0, z: -comp };
           const node = this.nodes.get(a.node);
           if (node) node.show = s.gearPos > 0.02 || !a.retract;
           break;
@@ -208,27 +215,27 @@ export class AircraftVisual {
       }
       this.setNode(a.node, a.hinge, a.axis, angle, extra);
     }
-    const blur = this.built.propBlur ? this.nodes.get(this.built.propBlur) : undefined;
-    const blades = this.built.propBlades ? this.nodes.get(this.built.propBlades) : undefined;
+    const blur = built.propBlur ? this.nodes.get(built.propBlur) : undefined;
+    const blades = built.propBlades ? this.nodes.get(built.propBlades) : undefined;
     const fast = s.rpm > 1100;
     if (blur) blur.show = s.rpm > 500;
     if (blades) blades.show = !fast;
-    const ab = this.built.afterburner ? this.nodes.get(this.built.afterburner) : undefined;
+    const ab = built.afterburner ? this.nodes.get(built.afterburner) : undefined;
     if (ab) ab.show = s.afterburner > 0.05;
     // Anti-collision lights.
     const strobeOn = t % 1.2 < 0.06 || (t % 1.2 > 0.14 && t % 1.2 < 0.2);
-    for (const n of this.built.strobes) {
+    for (const n of built.strobes) {
       const node = this.nodes.get(n);
       if (node) node.show = strobeOn;
     }
     if (this.cockpitView) {
-      for (const n of this.built.cockpitHide) {
+      for (const n of built.cockpitHide) {
         const node = this.nodes.get(n);
         if (node) node.show = false;
       }
     }
     const beaconOn = t % 1.0 < 0.15;
-    for (const n of this.built.beacons) {
+    for (const n of built.beacons) {
       const node = this.nodes.get(n);
       if (node) node.show = beaconOn;
     }
@@ -305,6 +312,6 @@ export class AircraftVisual {
     if (this.smoke) this.scene.primitives.remove(this.smoke);
     for (const c of this.contrails) this.scene.primitives.remove(c);
     this.model = null;
-    URL.revokeObjectURL(this.url);
+    if (this.url) URL.revokeObjectURL(this.url);
   }
 }
