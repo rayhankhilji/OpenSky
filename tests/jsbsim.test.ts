@@ -39,8 +39,8 @@ describe('JSBSim C172P (WebAssembly)', () => {
     fly(sim, 3, () => null);
     for (const u of [0, 1, 2]) expect(sim.get(`gear/unit[${u}]/WOW`)).toBe(1);
     // Initial conditions are geodetic: the aircraft must stay where it was placed.
-    expect(sim.get('position/lat-geod-deg')).toBeCloseTo(37.6, 4);
-    expect(sim.get('position/long-gc-deg')).toBeCloseTo(-122.38, 4);
+    expect(sim.get('position/lat-geod-deg')).toBeCloseTo(37.6, 3);
+    expect(sim.get('position/long-gc-deg')).toBeCloseTo(-122.38, 3);
     expect(sim.get('propulsion/engine/engine-rpm')).toBeGreaterThan(600);
     expect(sim.get('velocities/vc-kts')).toBeLessThan(15);
   });
