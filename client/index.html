@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="description" content="OpenSky - a free multiplayer flight simulator over the real world, right in your browser." />
+    <meta name="theme-color" content="#0b1220" />
+    <title>OpenSky – Multiplayer Flight Simulator</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230b1220'/%3E%3Cpath d='M32 10l5 18 17 6v4l-17-3-2 14 6 4v3l-9-2-9 2v-3l6-4-2-14-17 3v-4l17-6z' fill='%234ee6ff'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="globe"></div>
+    <div id="credits"></div>
+
+    <!-- Loading -->
+    <div id="loading" class="overlay center">
+      <div class="logo big">Open<span>Sky</span></div>
+      <div class="spinner"></div>
+      <div id="loading-text">Loading the world…</div>
+    </div>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div id="topbar" class="glass">
+        <span class="logo small">Open<span>Sky</span></span>
+        <span id="net-status" class="pill">Offline</span>
+        <span id="hud-callsign"></span>
+        <span id="hud-aircraft" class="muted"></span>
+        <span id="hud-camera" class="muted"></span>
+        <span id="hud-fps" class="muted"></span>
+        <button id="btn-menu" class="icon-btn" title="Menu (Esc)">☰</button>
+        <button id="btn-help" class="icon-btn" title="Controls (H)">?</button>
+      </div>
+
+      <div id="toasts"></div>
+      <div id="warnings"></div>
+
+      <div id="instruments">
+        <div id="pfd-holder" class="glass panel"></div>
+        <div id="engine-panel" class="glass panel">
+          <div class="ep-row">
+            <div class="ep-label">THR</div>
+            <div class="bar"><div id="thr-bar" class="bar-fill"></div><div id="thr-ab" class="bar-ab"></div></div>
+            <div id="thr-val" class="ep-val">0%</div>
+          </div>
+          <div class="ep-row">
+            <div id="eng-label" class="ep-label">RPM</div>
+            <div class="bar"><div id="eng-bar" class="bar-fill green"></div></div>
+            <div id="eng-val" class="ep-val">0</div>
+          </div>
+          <div class="ep-grid">
+            <div><span class="ep-label">FLAPS</span><b id="flaps-val">UP</b></div>
+            <div><span class="ep-label">GEAR</span><b id="gear-val" class="gear-down">DOWN</b></div>
+            <div><span class="ep-label">TRIM</span><b id="trim-val">0</b></div>
+            <div><span class="ep-label">BRK</span><b id="brake-val">OFF</b></div>
+            <div id="spoiler-cell"><span class="ep-label">SPLR</span><b id="spoiler-val">RET</b></div>
+            <div><span class="ep-label">FBW</span><b id="fbw-val">—</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="nd-holder" class="glass panel"></div>
+
+      <div id="ap-panel" class="glass panel">
+        <div class="ap-head">
+          <button id="ap-master" class="ap-btn">AP</button>
+          <span class="muted">Autopilot</span>
+        </div>
+        <div class="ap-row" data-k="speed"><button class="ap-mode" data-mode="spdMode">SPD</button><button class="ap-dec">−</button><input id="ap-speed" type="number" /><button class="ap-inc">+</button></div>
+        <div class="ap-row" data-k="heading"><button class="ap-mode" data-mode="hdgMode">HDG</button><button class="ap-dec">−</button><input id="ap-heading" type="number" /><button class="ap-inc">+</button></div>
+        <div class="ap-row" data-k="altitude"><button class="ap-mode" data-mode="altMode">ALT</button><button class="ap-dec">−</button><input id="ap-altitude" type="number" /><button class="ap-inc">+</button></div>
+        <div class="ap-row" data-k="vs"><button class="ap-mode" data-mode="vsMode">V/S</button><button class="ap-dec">−</button><input id="ap-vs" type="number" /><button class="ap-inc">+</button></div>
+      </div>
+
+      <div id="chat" class="glass">
+        <div id="chat-log"></div>
+        <input id="chat-input" maxlength="200" placeholder="Press T or Enter to chat…" autocomplete="off" />
+      </div>
+
+      <div id="players" class="glass panel hidden">
+        <h3>Pilots online <span id="players-count"></span></h3>
+        <table><thead><tr><th>Callsign</th><th>Aircraft</th><th>Alt</th><th>Dist</th></tr></thead><tbody id="players-body"></tbody></table>
+      </div>
+
+      <div id="crash" class="overlay center hidden">
+        <div class="crash-box glass">
+          <h2>CRASHED</h2>
+          <p id="crash-reason"></p>
+          <div class="row">
+            <button id="crash-reset" class="primary">Respawn (R)</button>
+            <button id="crash-menu">Change aircraft / airport</button>
+          </div>
+        </div>
+      </div>
+      <div id="paused" class="hidden">PAUSED — press P</div>
+    </div>
+
+    <!-- Help -->
+    <div id="help" class="overlay center hidden">
+      <div class="help-box glass">
+        <h2>Flight controls</h2>
+        <div class="help-grid">
+          <div><kbd>↑</kbd><kbd>↓</kbd> / <kbd>W</kbd><kbd>S</kbd></div><div>Pitch (↑ = nose down)</div>
+          <div><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></div><div>Roll</div>
+          <div><kbd>Q</kbd><kbd>E</kbd> / <kbd>,</kbd><kbd>.</kbd></div><div>Rudder &amp; nose-wheel steering</div>
+          <div><kbd>PgUp</kbd><kbd>PgDn</kbd> / <kbd>+</kbd><kbd>−</kbd></div><div>Throttle (hold − at idle on ground = reverse)</div>
+          <div><kbd>F</kbd> / <kbd>Shift+F</kbd>, <kbd>]</kbd><kbd>[</kbd></div><div>Flaps down / up</div>
+          <div><kbd>G</kbd></div><div>Landing gear</div>
+          <div><kbd>Space</kbd> / <kbd>B</kbd></div><div>Brakes (hold) / parking brake</div>
+          <div><kbd>/</kbd></div><div>Spoilers / speed brakes</div>
+          <div><kbd>Home</kbd><kbd>End</kbd></div><div>Elevator trim</div>
+          <div><kbd>Z</kbd></div><div>Autopilot on/off (holds current heading, altitude, speed)</div>
+          <div><kbd>M</kbd></div><div>Mouse yoke on/off</div>
+          <div><kbd>C</kbd> / <kbd>V</kbd></div><div>Cycle camera / cockpit view · drag to look, wheel to zoom</div>
+          <div><kbd>K</kbd></div><div>Smoke (aerobat &amp; fighter)</div>
+          <div><kbd>Y</kbd></div><div>Fly-by-wire on/off (airliner &amp; fighter)</div>
+          <div><kbd>N</kbd></div><div>Navigation display range</div>
+          <div><kbd>T</kbd> / <kbd>Enter</kbd></div><div>Chat</div>
+          <div><kbd>Tab</kbd></div><div>Pilot list</div>
+          <div><kbd>R</kbd> · <kbd>P</kbd> · <kbd>U</kbd> · <kbd>Esc</kbd></div><div>Respawn · pause · mute · menu</div>
+        </div>
+        <p class="muted">Gamepads work too: left stick = pitch/roll, right stick = rudder, triggers = throttle, A = gear, X/Y = flaps, B = brakes.</p>
+        <button id="help-close" class="primary">Got it</button>
+      </div>
+    </div>
+
+    <!-- Main menu -->
+    <div id="menu" class="overlay hidden">
+      <div class="menu-wrap">
+        <header class="menu-head">
+          <div class="logo big">Open<span>Sky</span></div>
+          <div class="tagline">Free multiplayer flight simulation over the whole planet</div>
+          <div id="menu-online" class="pill">Connecting…</div>
+        </header>
+        <div class="menu-cols">
+          <section class="glass card">
+            <h3>Pilot</h3>
+            <label>Callsign <input id="callsign" maxlength="16" placeholder="e.g. Maverick" /></label>
+            <h3>Aircraft</h3>
+            <div id="aircraft-list" class="aircraft-list"></div>
+            <h3>Livery</h3>
+            <div id="livery-list" class="livery-list"></div>
+          </section>
+          <section class="glass card">
+            <h3>Where to?</h3>
+            <input id="airport-search" placeholder="Search airport: ICAO, IATA, city or name (e.g. KSFO, LHR, Tokyo)" autocomplete="off" />
+            <div id="airport-results" class="airport-results"></div>
+            <div id="airport-selected" class="airport-selected"></div>
+            <div class="seg" id="start-mode">
+              <button data-v="runway" class="active">On the runway</button>
+              <button data-v="approach">On final (10 NM)</button>
+              <button data-v="air">In the air (5,000 ft)</button>
+            </div>
+          </section>
+          <section class="glass card">
+            <h3>Conditions</h3>
+            <label>Time of day <span id="tod-val" class="muted"></span>
+              <input id="tod" type="range" min="0" max="24" step="0.25" />
+            </label>
+            <label class="check"><input id="tod-real" type="checkbox" /> Use real local time</label>
+            <label>Wind <span id="wind-val" class="muted"></span>
+              <div class="row"><input id="wind-dir" type="range" min="0" max="359" step="5" /><input id="wind-speed" type="range" min="0" max="45" step="1" /></div>
+            </label>
+            <label>Turbulence <input id="turb" type="range" min="0" max="1" step="0.05" /></label>
+            <label>Clouds <input id="clouds" type="range" min="0" max="1" step="0.05" /></label>
+            <label>Visibility <span id="vis-val" class="muted"></span><input id="vis" type="range" min="2" max="120" step="1" /></label>
+            <h3>Settings</h3>
+            <label>Graphics
+              <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select>
+            </label>
+            <label class="check"><input id="shadows" type="checkbox" /> Shadows</label>
+            <label class="check ion-only"><input id="buildings" type="checkbox" /> 3D buildings (Cesium ion)</label>
+            <label class="check ion-only"><input id="photoreal" type="checkbox" /> Photorealistic 3D cities (Cesium ion)</label>
+            <label class="check"><input id="autorudder" type="checkbox" /> Auto-coordinate rudder</label>
+            <label class="check"><input id="invert" type="checkbox" /> Invert pitch</label>
+            <label>Volume <input id="volume" type="range" min="0" max="1" step="0.05" /></label>
+          </section>
+        </div>
+        <footer class="menu-foot">
+          <button id="btn-resume" class="hidden">Resume flight</button>
+          <button id="btn-fly" class="primary huge">Fly ✈</button>
+        </footer>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

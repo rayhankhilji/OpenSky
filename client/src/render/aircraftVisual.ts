@@ -108,10 +108,20 @@ export class AircraftVisual {
         [this.built.propBlur, this.built.propBlades, this.built.afterburner, ...this.built.strobes, ...this.built.beacons]
           .filter((n): n is string => !!n)
           .forEach(collect);
+        this.built.cockpitHide.forEach(collect);
       });
     } catch (e) {
       console.error('Failed to load aircraft model', e);
     }
+  }
+
+  private cockpitView = false;
+
+  /** Hide parts that would block the view from the pilot's seat. */
+  setCockpitView(on: boolean): void {
+    if (on === this.cockpitView) return;
+    this.cockpitView = on;
+    if (!on) for (const n of this.built.cockpitHide) { const node = this.nodes.get(n); if (node) node.show = true; }
   }
 
   setHidden(h: boolean): void {
@@ -210,6 +220,12 @@ export class AircraftVisual {
     for (const n of this.built.strobes) {
       const node = this.nodes.get(n);
       if (node) node.show = strobeOn;
+    }
+    if (this.cockpitView) {
+      for (const n of this.built.cockpitHide) {
+        const node = this.nodes.get(n);
+        if (node) node.show = false;
+      }
     }
     const beaconOn = t % 1.0 < 0.15;
     for (const n of this.built.beacons) {

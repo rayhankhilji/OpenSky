@@ -12,16 +12,17 @@ export default defineConfig({
   define: {
     CESIUM_BASE_URL: JSON.stringify(`./${cesiumBaseUrl}`),
   },
-  plugins: [
-    viteStaticCopy({
-      targets: [
-        { src: `../${cesiumSource}/ThirdParty`, dest: cesiumBaseUrl },
-        { src: `../${cesiumSource}/Workers`, dest: cesiumBaseUrl },
-        { src: `../${cesiumSource}/Assets`, dest: cesiumBaseUrl },
-        { src: `../${cesiumSource}/Widgets`, dest: cesiumBaseUrl },
+  // Cesium's runtime files are not needed when running unit tests.
+  plugins: process.env.VITEST
+    ? []
+    : [
+        viteStaticCopy({
+          targets: [
+            // Keep only the path below Build/Cesium (e.g. cesium/Assets/...).
+            { src: `../${cesiumSource}/{ThirdParty,Workers,Assets,Widgets}/**/*`, dest: cesiumBaseUrl, rename: { stripBase: 4 } },
+          ],
+        }),
       ],
-    }),
-  ],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

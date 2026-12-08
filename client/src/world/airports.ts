@@ -314,8 +314,11 @@ export class AirportRenderer {
             }
           });
         };
-        drawWord(digits, t0 + 50);
-        if (letters.length) drawWord(letters, t0 + 50 + gh + 6);
+        // Seen from the approach the letter sits below the number, i.e. nearer the threshold.
+        if (letters.length) {
+          drawWord(letters, t0 + 50);
+          drawWord(digits, t0 + 50 + gh + 6);
+        } else drawWord(digits, t0 + 50);
         // Touchdown zone and aiming point.
         if (len > 1200) {
           const lw = Math.min(10, width * 0.22);
@@ -425,11 +428,13 @@ export class AirportRenderer {
       .catch(() => [...cartos, ...refs].map((c) => ((c.height = a.elevFt * FT), c)))
       .then((res) => {
         if (!this.visuals.has(a.ident)) return;
+        const fallback = a.elevFt * FT;
+        for (const c of res) if (!Number.isFinite(c.height)) c.height = fallback;
         const groupPts: Cesium.PointPrimitive[][] = papiGroups.map(() => []);
         lightPositions.forEach((l, i) => {
           const c = res[i];
           const p = (l.papi ? papiLights : lights).add({
-            position: Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, (c.height ?? 0) + 0.6),
+            position: Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, c.height + 0.6),
             color: l.color,
             pixelSize: l.size,
             scaleByDistance: new Cesium.NearFarScalar(300, 1.4, 20000, 0.35),
@@ -441,7 +446,7 @@ export class AirportRenderer {
           const c = res[lightPositions.length + g];
           papis.push({
             points: groupPts[g],
-            thr: Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, (c.height ?? 0) + 2),
+            thr: Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, c.height + 2),
             // Index 0 is the light nearest the runway: on a 3° path the two inner lights show red.
             angles: [3.5, 3.17, 2.83, 2.5],
           });

@@ -83,7 +83,7 @@ export class Controls {
   private gpButtons: boolean[] = [];
   private lastGamepadThrottle: number | null = null;
 
-  constructor(private target: HTMLElement) {
+  constructor(_target: HTMLElement) {
     window.addEventListener('keydown', (e) => this.keyDown(e));
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());

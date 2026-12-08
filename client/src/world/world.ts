@@ -1,8 +1,8 @@
 import * as Cesium from 'cesium';
 import { ION_TOKEN } from '../config';
-import { DEG, KT, v3, vadd, vscale, type V3 } from '../sim/math';
+import { DEG, KT, RAD, v3, vadd, vscale, type V3 } from '../sim/math';
 import type { PhysEnv } from '../sim/types';
-import { createTerrariumTerrainProvider } from './terrarium';
+import { createTerrarium, type Terrarium } from './terrarium';
 
 export interface WeatherSettings {
   windDir: number; // deg, direction the wind blows FROM
@@ -27,6 +27,7 @@ export class World {
   viewer!: Cesium.Viewer;
   scene!: Cesium.Scene;
   readonly hasIon = ION_TOKEN.length > 0;
+  private terrarium: Terrarium | null = null;
   private buildings: Cesium.Cesium3DTileset | null = null;
   private photoreal: Cesium.Cesium3DTileset | null = null;
   private clouds: Cesium.CloudCollection | null = null;
@@ -44,7 +45,8 @@ export class World {
       terrainProvider = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true, requestWaterMask: true });
       baseLayer = Cesium.ImageryLayer.fromProviderAsync(Cesium.IonImageryProvider.fromAssetId(2), {});
     } else {
-      terrainProvider = createTerrariumTerrainProvider();
+      this.terrarium = createTerrarium();
+      terrainProvider = this.terrarium.provider;
       baseLayer = new Cesium.ImageryLayer(
         new Cesium.UrlTemplateImageryProvider({
           url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -87,9 +89,9 @@ export class World {
     scene.fog.enabled = true;
     scene.fog.density = 1.2e-4;
     scene.fog.screenSpaceErrorFactor = 3;
-    scene.skyAtmosphere.show = true;
-    scene.sun.show = true;
-    scene.moon.show = true;
+    if (scene.skyAtmosphere) scene.skyAtmosphere.show = true;
+    if (scene.sun) scene.sun.show = true;
+    if (scene.moon) scene.moon.show = true;
     scene.postProcessStages.fxaa.enabled = true;
     scene.screenSpaceCameraController.enableInputs = false;
     // Allow the camera to sit right next to the aircraft without near-plane clipping.
@@ -103,12 +105,14 @@ export class World {
     const dpr = window.devicePixelRatio || 1;
     // useBrowserRecommendedResolution=true renders at CSS pixels; false renders at device pixels.
     const table = {
-      low: { sse: 4, native: false, scale: 0.8, msaa: 1 },
-      medium: { sse: 2.5, native: false, scale: 1, msaa: 2 },
-      high: { sse: 1.6, native: true, scale: Math.min(1, 1.5 / dpr), msaa: 4 },
-      ultra: { sse: 1.1, native: true, scale: 1, msaa: 4 },
+      low: { sse: 4, native: false, scale: 0.8, msaa: 1, cache: 300 },
+      medium: { sse: 2.5, native: false, scale: 1, msaa: 2, cache: 500 },
+      high: { sse: 2, native: true, scale: Math.min(1, 1.5 / dpr), msaa: 4, cache: 800 },
+      ultra: { sse: 1.4, native: true, scale: 1, msaa: 4, cache: 1200 },
     }[q];
     this.scene.globe.maximumScreenSpaceError = table.sse;
+    // Low, horizon-level views need many tiles; a small cache makes the globe thrash between levels.
+    this.scene.globe.tileCacheSize = table.cache;
     this.viewer.useBrowserRecommendedResolution = !table.native;
     this.viewer.resolutionScale = table.scale;
     this.scene.msaaSamples = table.msaa;
@@ -252,7 +256,17 @@ export class World {
       const h = this.scene.sampleHeight(carto);
       if (h !== undefined) return h;
     }
+    if (this.terrarium) {
+      // Full-detail data, so the physics does not depend on the globe's current level of detail.
+      const h = this.terrarium.heightAt(carto.longitude * RAD, carto.latitude * RAD);
+      if (h !== undefined) return h;
+    }
     return this.scene.globe.getHeight(carto);
+  }
+
+  /** True once full-detail physics terrain is available at a point (always true with ion terrain). */
+  detailedGroundReady(lon: number, lat: number): boolean {
+    return !this.terrarium || this.terrarium.heightAt(lon, lat) !== undefined;
   }
 
   private sampleGroundPlane(carto: Cesium.Cartographic): { point: V3; normal: V3 } | null {
@@ -278,6 +292,23 @@ export class World {
   }
 
   /** Whether terrain around a point is loaded well enough to put an aircraft on it. */
+  /** Terrain height from the provider's most detailed data (independent of what is rendered). */
+  async exactHeight(lon: number, lat: number, timeoutMs = 10000): Promise<number | undefined> {
+    const provider = this.scene.terrainProvider;
+    const carto = [Cesium.Cartographic.fromDegrees(lon, lat)];
+    const req = provider.availability
+      ? Cesium.sampleTerrainMostDetailed(provider, carto)
+      : Cesium.sampleTerrain(provider, 15, carto);
+    const timeout = new Promise<undefined>((r) => setTimeout(() => r(undefined), timeoutMs));
+    try {
+      const res = await Promise.race([req, timeout]);
+      const h = res?.[0]?.height;
+      return h !== undefined && Number.isFinite(h) ? h : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   groundReady(lon: number, lat: number): boolean {
     return this.groundHeight(Cesium.Cartographic.fromDegrees(lon, lat)) !== undefined;
   }

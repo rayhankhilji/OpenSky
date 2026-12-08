@@ -86,7 +86,7 @@ export interface BuiltModel {
   afterburner?: string;
   strobes: string[];
   beacons: string[];
-  /** Node names hidden in the cockpit view (fuselage would block the view). */
+  /** Node names hidden in the cockpit view (translucent parts that would fill the view from the seat). */
   cockpitHide: string[];
 }
 
@@ -440,7 +440,7 @@ function buildTrainer(l: Livery): BuiltModel {
   navLights(M, v(0.0, -5.52, wz(5.5)), v(0.0, 5.52, wz(5.5)), v(-6.02, 0, -0.27), v(-5.45, 0, -1.98), nodes, out, v(-1.5, 0, 0.42));
 
   nodes.unshift({ name: 'airframe', parts: fixed });
-  out.cockpitHide = ['airframe'];
+  out.cockpitHide = ['canopy', 'prop_blur'];
   out.glb = buildGlb({ name: 'trainer', children: nodes });
   return out;
 }
@@ -491,7 +491,7 @@ function buildAerobatic(l: Livery): BuiltModel {
   body.append(cap(ringOf(fus[0], 32), v(1, 0, 0), bodyColor));
   fixed.push(part(body, M.paint));
   // Canopy & turtle deck.
-  fixed.push(part(ellipsoid(v(-0.45, 0, -0.42), v(1.15, 0.37, 0.45), 14), M.canopy));
+  nodes.push({ name: 'canopy', parts: [part(ellipsoid(v(-0.45, 0, -0.42), v(1.15, 0.37, 0.45), 14), M.canopy)] });
   fixed.push(part(wing({ rootLE: v(-1.5, 0, -0.38), tipLE: v(-3.8, 0, -0.32), rootChord: 0.35, tipChord: 0.1, thickness: 0.9, normal: v(0, 1, 0), chordDir: v(0, 0, 1), capRoot: true }), M.base));
   // Wing.
   for (const side of [1, -1]) {
@@ -530,7 +530,7 @@ function buildAerobatic(l: Livery): BuiltModel {
   propeller(M, v(2.18, 0, 0.04), def.engine.propDiameter! / 2, 3, 0.2, 0.35, nodes, out, M.primary);
   navLights(M, v(0.0, -3.77, 0.12), v(0.0, 3.77, 0.12), v(-4.97, 0, -0.2), v(-4.45, 0, -1.3), nodes, out);
   nodes.unshift({ name: 'airframe', parts: fixed });
-  out.cockpitHide = ['airframe'];
+  out.cockpitHide = ['canopy', 'prop_blur'];
   out.glb = buildGlb({ name: 'aerobatic', children: nodes });
   return out;
 }
@@ -691,7 +691,7 @@ function buildAirliner(l: Livery): BuiltModel {
   const tipL = { ...le(17.05), y: -17.05 }, tipR = le(17.05);
   navLights(M, vadd(tipL, v(-0.6, -0.05, 0)), vadd(tipR, v(-0.6, 0.05, 0)), v(-20.75, 0, -0.95), v(-2, 0, -2.0), nodes, out, v(0, 0, 2.2));
   nodes.unshift({ name: 'airframe', parts: fixed });
-  out.cockpitHide = ['airframe'];
+  out.cockpitHide = ['canopy', 'prop_blur'];
   out.glb = buildGlb({ name: 'airliner', children: nodes });
   return out;
 }
@@ -727,7 +727,7 @@ function buildFighter(l: Livery): BuiltModel {
   // Radome tip & pitot.
   fixed.push(part(cylinder(v(8.0, 0, 0.08), v(8.6, 0, 0.08), 0.03, 0.01, 6), M.metal));
   // Canopy.
-  fixed.push(part(ellipsoid(v(3.5, 0, -0.55), v(1.9, 0.47, 0.55), 16), M.canopy));
+  nodes.push({ name: 'canopy', parts: [part(ellipsoid(v(3.5, 0, -0.55), v(1.9, 0.47, 0.55), 16), M.canopy)] });
   // Intake.
   const intake: Station[] = [
     { x: 3.7, w: 0.55, top: 0.24, bot: 0.24, z: 1.0, e: 2.4 },
@@ -782,7 +782,7 @@ function buildFighter(l: Livery): BuiltModel {
   }
   navLights(M, v(-1.2, -4.5, wz - 0.05), v(-1.2, 4.5, wz - 0.05), v(-5.5, 0, -3.66), v(-3.0, 0, -0.82), nodes, out, v(-1.0, 0, 1.0));
   nodes.unshift({ name: 'airframe', parts: fixed });
-  out.cockpitHide = ['airframe'];
+  out.cockpitHide = ['canopy', 'prop_blur'];
   out.glb = buildGlb({ name: 'fighter', children: nodes });
   return out;
 }

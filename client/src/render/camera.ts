@@ -76,7 +76,6 @@ export class CameraController {
     this.lastTarget = t;
     const { east, north, up } = env;
     const fwd = qrot(t.q, { x: 1, y: 0, z: 0 });
-    const right = qrot(t.q, { x: 0, y: 1, z: 0 });
     const down = qrot(t.q, { x: 0, y: 0, z: 1 });
     const frustum = this.camera.frustum as Cesium.PerspectiveFrustum;
     let fovDeg = 60;

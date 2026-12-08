@@ -6,22 +6,39 @@ const URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 const MAX_DATA_ZOOM = 15;
 const SAMPLES = 65;
 const MAX_CONCURRENT = 10;
-const CACHE_SIZE = 160;
+const CACHE_SIZE = 400;
 
 type Tile = Float32Array | null;
 
-export function createTerrariumTerrainProvider(): Cesium.CustomHeightmapTerrainProvider {
+export interface Terrarium {
+  provider: Cesium.CustomHeightmapTerrainProvider;
+  /**
+   * Height (m) at a point from the most detailed tile already decoded, independent of what the
+   * globe happens to be rendering. Requests full-detail data around the point when missing.
+   */
+  heightAt(lonDeg: number, latDeg: number): number | undefined;
+}
+
+const PHYS_ZOOM = 15;
+const PHYS_CACHE = 48;
+
+export function createTerrarium(): Terrarium {
   const cache = new Map<string, Promise<Tile>>();
+  // Decoded full-detail tiles for physics, kept apart from the render cache so they survive LOD churn.
+  const phys = new Map<string, Tile | 'loading'>();
   let inFlight = 0;
 
   const decode = async (blob: Blob): Promise<Tile> => {
     const bmp = await createImageBitmap(blob);
-    const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+    const w = bmp.width;
+    const h0 = bmp.height;
+    const canvas = new OffscreenCanvas(w, h0);
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     ctx.drawImage(bmp, 0, 0);
-    const px = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
     bmp.close();
-    const out = new Float32Array(bmp.width * bmp.height);
+    const px = ctx.getImageData(0, 0, w, h0).data;
+    if (w !== h0 || w < 2) return null;
+    const out = new Float32Array(w * h0);
     for (let i = 0, j = 0; i < out.length; i++, j += 4) {
       const h = px[j] * 256 + px[j + 1] + px[j + 2] / 256 - 32768;
       // Bathymetry is clamped so the sea surface sits at sea level.
@@ -40,11 +57,7 @@ export function createTerrariumTerrainProvider(): Cesium.CustomHeightmapTerrainP
     }
     if (inFlight >= MAX_CONCURRENT) return undefined;
     inFlight++;
-    const p = fetch(`${URL}/${key}.png`)
-      .then((r) => (r.ok ? r.blob() : null))
-      .then((b) => (b ? decode(b) : null))
-      .catch(() => null)
-      .finally(() => {
+    const p = fetchTile(z, x, y).finally(() => {
         inFlight--;
       });
     cache.set(key, p);
@@ -55,7 +68,62 @@ export function createTerrariumTerrainProvider(): Cesium.CustomHeightmapTerrainP
     return p;
   };
 
-  return new Cesium.CustomHeightmapTerrainProvider({
+  const fetchTile = (z: number, x: number, y: number): Promise<Tile> =>
+    fetch(`${URL}/${z}/${x}/${y}.png`)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => (b ? decode(b) : null))
+      .catch(() => null);
+
+  const physTile = (x: number, y: number): Tile | undefined => {
+    const key = `${x}/${y}`;
+    const t = phys.get(key);
+    if (t === 'loading') return undefined;
+    if (t !== undefined) {
+      phys.delete(key);
+      phys.set(key, t);
+      return t;
+    }
+    phys.set(key, 'loading');
+    void fetchTile(PHYS_ZOOM, x, y).then((d) => {
+      if (d) phys.set(key, d);
+      else setTimeout(() => phys.delete(key), 3000); // retry later
+      while (phys.size > PHYS_CACHE) phys.delete(phys.keys().next().value!);
+    });
+    return undefined;
+  };
+
+  const sample = (data: Float32Array, fx: number, fy: number): number => {
+    const N = Math.round(Math.sqrt(data.length));
+    const u = fx * N - 0.5;
+    const v = fy * N - 0.5;
+    const x0 = Math.max(0, Math.min(N - 1, Math.floor(u)));
+    const y0 = Math.max(0, Math.min(N - 1, Math.floor(v)));
+    const x1 = Math.min(N - 1, x0 + 1);
+    const y1 = Math.min(N - 1, y0 + 1);
+    const tx = Math.max(0, Math.min(1, u - x0));
+    const ty = Math.max(0, Math.min(1, v - y0));
+    const a = data[y0 * N + x0] * (1 - tx) + data[y0 * N + x1] * tx;
+    const b = data[y1 * N + x0] * (1 - tx) + data[y1 * N + x1] * tx;
+    return a * (1 - ty) + b * ty;
+  };
+
+  const heightAt = (lonDeg: number, latDeg: number): number | undefined => {
+    const lat = Math.max(-85.05, Math.min(85.05, latDeg)) * (Math.PI / 180);
+    const mx = (lonDeg + 180) / 360;
+    const my = (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2;
+    const n = 1 << PHYS_ZOOM;
+    const X = mx * n;
+    const Y = my * n;
+    const tx = Math.floor(X);
+    const ty = Math.floor(Y);
+    // Prefetch the neighbouring tile in the direction of the nearest edge.
+    physTile(X - tx < 0.5 ? tx - 1 : tx + 1, ty);
+    physTile(tx, Y - ty < 0.5 ? ty - 1 : ty + 1);
+    const d = physTile(tx, ty);
+    return d ? sample(d, X - tx, Y - ty) : undefined;
+  };
+
+  const provider = new Cesium.CustomHeightmapTerrainProvider({
     width: SAMPLES,
     height: SAMPLES,
     tilingScheme: new Cesium.WebMercatorTilingScheme(),
@@ -93,4 +161,5 @@ export function createTerrariumTerrainProvider(): Cesium.CustomHeightmapTerrainP
       });
     },
   });
+  return { provider, heightAt };
 }
