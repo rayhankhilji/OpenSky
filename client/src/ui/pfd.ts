@@ -415,7 +415,7 @@ export class PrimaryFlightDisplay {
       ctx.moveTo(x + w - 18 * u, yy);
       ctx.lineTo(x + w - 9 * u, yy);
       ctx.stroke();
-      if (k % 20 === 0) this.text(String(k).padStart(3, '0'), x + w - 22 * u, yy + 7 * u, 20 * u, AV.white, 'right');
+      if (k % 20 === 0) this.text(String(k), x + w - 22 * u, yy + 7 * u, 20 * u, AV.white, 'right');
     }
     // Speed trend arrow.
     if (Math.abs(trend) > 2) {

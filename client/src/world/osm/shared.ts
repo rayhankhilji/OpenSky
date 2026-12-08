@@ -156,6 +156,8 @@ export interface PrepareResult {
   /** lon,lat pairs (degrees) whose terrain heights the worker needs to build the tile. */
   samples: Float64Array;
   buildings: number;
+  /** Fetch + decode + feature processing time in the worker, ms. */
+  ms: number;
 }
 
 export interface BuildResult {

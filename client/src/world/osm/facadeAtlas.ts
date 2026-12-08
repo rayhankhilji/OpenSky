@@ -266,16 +266,6 @@ const painters: Record<number, Painter> = {
       c.fillRect(k, 0, 1, N);
       c.fillRect(0, k, N, 1);
     }
-    // A couple of rooftop units.
-    const units: [number, number, number, number][] = [
-      [30, 40, 22, 14],
-      [140, 150, 16, 16],
-    ];
-    for (const [x, y, w, h] of units) {
-      rect(c, x + 3, y + 3, w, h, 150);
-      rect(c, x, y, w, h, 236);
-      rect(c, x + 2, y + 2, w - 4, 3, 210);
-    }
   },
   [STYLE.ROOF_TILES]: (c, r) => {
     rect(c, 0, 0, N, N, 200);

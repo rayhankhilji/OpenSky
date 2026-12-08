@@ -54,8 +54,15 @@ export interface CityStats {
   gpuMB: number;
   overlayTiles: number;
   lights: number;
-  lastBuildMs: number;
+  /** Worker time to decode/process the densest tile so far (ms). */
+  maxPrepareMs: number;
+  /** Worker time to mesh the densest tile so far (ms). */
   maxBuildMs: number;
+  lastBuildMs: number;
+  /** Slowest terrain height batch (ms, includes terrain tile downloads). */
+  maxHeightsMs: number;
+  /** Largest tile so far (triangles). */
+  maxTileTriangles: number;
 }
 
 const PRESETS: Record<CityQuality, { radius: number; lod0: number; maxTiles: number; treeCap: number; lightRadius: number; concurrency: number }> = {
@@ -101,6 +108,9 @@ export class CityLayer {
   private lastUpdate = 0;
   private lastBuildMs = 0;
   private maxBuildMs = 0;
+  private maxPrepareMs = 0;
+  private maxHeightsMs = 0;
+  private maxTileTriangles = 0;
   private destroyed = false;
 
   constructor(
@@ -316,8 +326,11 @@ export class CityLayer {
         treeCap: p.treeCap,
       });
       if (!alive()) return pool.drop(t.x, t.y);
+      this.maxPrepareMs = Math.max(this.maxPrepareMs, prep.ms);
+      const th = performance.now();
       const heights = prep.samples.length ? await this.deps.sampleHeights(prep.samples) : new Float64Array(0);
       if (!alive()) return pool.drop(t.x, t.y);
+      this.maxHeightsMs = Math.max(this.maxHeightsMs, performance.now() - th);
       let bad = 0;
       for (let i = 0; i < heights.length; i++) if (!Number.isFinite(heights[i])) bad++;
       if (heights.length && bad > heights.length * 0.3) {
@@ -329,6 +342,7 @@ export class CityLayer {
       if (!alive()) return;
       this.lastBuildMs = res.ms;
       this.maxBuildMs = Math.max(this.maxBuildMs, res.ms);
+      this.maxTileTriangles = Math.max(this.maxTileTriangles, res.triangles);
       this.mesh.queue({ key: t.key, result: res, modelMatrix: t.modelMatrix });
       t.lod = lod;
       t.lights = res.lights;
@@ -407,8 +421,11 @@ export class CityLayer {
       gpuMB: Math.round((m.bytes / 1048576) * 10) / 10,
       overlayTiles: this.overlayProvider?.tilesDrawn ?? 0,
       lights,
-      lastBuildMs: Math.round(this.lastBuildMs),
+      maxPrepareMs: Math.round(this.maxPrepareMs),
       maxBuildMs: Math.round(this.maxBuildMs),
+      lastBuildMs: Math.round(this.lastBuildMs),
+      maxHeightsMs: Math.round(this.maxHeightsMs),
+      maxTileTriangles: this.maxTileTriangles,
     };
   }
 

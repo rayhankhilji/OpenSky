@@ -1,5 +1,17 @@
+// Navigation display in the style of a modern airliner ND (heading-up ARC mode): compass arc with
+// lubber line, track diamond and selected-heading bug, range arcs, airports and runways, TCAS-style
+// traffic with relative altitude, ground speed / true airspeed and the nearest airport's bearing and
+// distance.
+//
+//   new NavDisplay(parentElement)                         // DOM panel, 260x260 CSS px, click cycles range
+//   new NavDisplay(null, { width: 512, height: 512 })     // offscreen canvas for cockpit screens
+//   nd.draw(tel, lat, lon, traffic[, apHeading])
+//
+// `cycleRange()` / `rangeIndex` are shared by both modes.
+
 import { bearing, distance, nearbyAirports } from '../world/airports';
 import type { Telemetry } from '../sim/flightModel';
+import { AV, AVIONICS_FONT } from './pfd';
 
 export interface Traffic {
   callsign: string;
@@ -9,28 +21,45 @@ export interface Traffic {
   heading: number;
 }
 
+export interface NdOptions {
+  width?: number;
+  height?: number;
+  pixelScale?: number;
+  canvas?: HTMLCanvasElement;
+  opaque?: boolean;
+}
+
 const RANGES_NM = [2, 5, 10, 20, 40, 80, 160];
 const NM = 1852;
 
 export class NavDisplay {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private size = 260;
+  private w: number;
+  private h: number;
+  private dom: boolean;
+  private opaque: boolean;
   rangeIndex = 2;
 
-  constructor(parent: HTMLElement) {
-    this.canvas = document.createElement('canvas');
-    this.canvas.className = 'nd';
-    parent.appendChild(this.canvas);
+  constructor(parent: HTMLElement | null, opts: NdOptions = {}) {
+    this.dom = !!parent && !opts.canvas;
+    this.w = opts.width ?? (this.dom ? 260 : 512);
+    this.h = opts.height ?? (this.dom ? 260 : 512);
+    this.opaque = opts.opaque ?? !this.dom;
+    this.canvas = opts.canvas ?? document.createElement('canvas');
     this.ctx = this.canvas.getContext('2d')!;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.canvas.width = this.size * dpr;
-    this.canvas.height = this.size * dpr;
-    this.canvas.style.width = `${this.size}px`;
-    this.canvas.style.height = `${this.size}px`;
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.canvas.title = 'Navigation display - click or press N to change range';
-    this.canvas.addEventListener('click', () => this.cycleRange());
+    const k = this.dom ? Math.min(2.5, window.devicePixelRatio || 1) : (opts.pixelScale ?? 1);
+    this.canvas.width = Math.round(this.w * k);
+    this.canvas.height = Math.round(this.h * k);
+    this.ctx.setTransform(k, 0, 0, k, 0, 0);
+    if (this.dom) {
+      this.canvas.className = 'nd';
+      this.canvas.style.width = `${this.w}px`;
+      this.canvas.style.height = `${this.h}px`;
+      this.canvas.title = 'Navigation display - click or press N to change range';
+      this.canvas.addEventListener('click', () => this.cycleRange());
+      parent!.appendChild(this.canvas);
+    }
   }
 
   cycleRange(): number {
@@ -38,126 +67,239 @@ export class NavDisplay {
     return RANGES_NM[this.rangeIndex];
   }
 
-  draw(t: Telemetry, lat: number, lon: number, traffic: Traffic[]): void {
+  draw(t: Telemetry, lat: number, lon: number, traffic: Traffic[], selHeading?: number): void {
     const ctx = this.ctx;
-    const S = this.size;
-    const cx = S / 2, cy = S * 0.62;
-    const R = S * 0.52;
+    const { w: W, h: H } = this;
+    const u = Math.min(W, H) / 500;
+    const cx = W / 2, cy = H * 0.8;
+    const R = H * 0.62;
     const rangeNm = RANGES_NM[this.rangeIndex];
     const pxPerM = R / (rangeNm * NM);
-    const up = t.track; // track-up
-    ctx.clearRect(0, 0, S, S);
+    const up = t.heading; // heading-up
+    const rad = (d: number) => (d * Math.PI) / 180;
+    ctx.clearRect(0, 0, W, H);
     ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(0, 0, S, S, 14);
-    ctx.clip();
-    ctx.fillStyle = 'rgba(6,10,18,0.88)';
-    ctx.fillRect(0, 0, S, S);
-
+    if (this.opaque) {
+      ctx.fillStyle = AV.bg;
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(0, 0, W, H, 14 * u);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(0,0,0,0.88)';
+      ctx.fillRect(0, 0, W, H);
+    }
+    const text = (s: string, x: number, y: number, px: number, color: string, align: CanvasTextAlign = 'center', weight = 600) => {
+      ctx.font = `${weight} ${px}px ${AVIONICS_FONT}`;
+      ctx.fillStyle = color;
+      ctx.textAlign = align;
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(s, x, y);
+    };
     const toXY = (la: number, lo: number) => {
       const d = distance(lat, lon, la, lo);
-      const b = ((bearing(lat, lon, la, lo) - up) * Math.PI) / 180;
+      const b = rad(bearing(lat, lon, la, lo) - up);
       return { x: cx + Math.sin(b) * d * pxPerM, y: cy - Math.cos(b) * d * pxPerM, d };
     };
 
-    // Range rings and compass arc.
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-    ctx.lineWidth = 1;
-    for (const f of [0.5, 1]) {
+    // Map content is clipped to the compass arc sector.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, rad(-90 - 62), rad(-90 + 62));
+    ctx.lineTo(cx + Math.cos(rad(-28)) * R, H);
+    ctx.lineTo(cx - Math.cos(rad(-28)) * R, H);
+    ctx.closePath();
+    ctx.rect(0, cy - 10 * u, W, H);
+    ctx.clip();
+
+    // Range arcs (dashed) with labels.
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 1.4 * u;
+    ctx.setLineDash([6 * u, 8 * u]);
+    for (const f of [0.25, 0.5, 0.75]) {
       ctx.beginPath();
-      ctx.arc(cx, cy, R * f, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R * f, rad(-90 - 60), rad(-90 + 60));
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = '600 10px ui-monospace, Menlo, monospace';
-    ctx.textAlign = 'center';
-    for (let d = 0; d < 360; d += 10) {
-      const a = ((d - up) * Math.PI) / 180;
-      const l = d % 30 === 0 ? 9 : 5;
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.sin(a) * R, cy - Math.cos(a) * R);
-      ctx.lineTo(cx + Math.sin(a) * (R - l), cy - Math.cos(a) * (R - l));
-      ctx.stroke();
-      if (d % 30 === 0) {
-        const lbl = d === 0 ? 'N' : d === 90 ? 'E' : d === 180 ? 'S' : d === 270 ? 'W' : String(d / 10);
-        ctx.fillText(lbl, cx + Math.sin(a) * (R - 18), cy - Math.cos(a) * (R - 18) + 4);
-      }
+    ctx.setLineDash([]);
+    for (const f of [0.5]) {
+      const lx = cx + Math.cos(rad(-90 - 50)) * R * f, ly = cy + Math.sin(rad(-90 - 50)) * R * f;
+      text(String(Math.round(rangeNm * f * 10) / 10), lx - 4 * u, ly, 15 * u, AV.cyan, 'right');
     }
 
-    // Airports.
-    const aps = nearbyAirports(lat, lon, rangeNm * NM * 1.3);
+    // Airports & runways.
+    const aps = nearbyAirports(lat, lon, rangeNm * NM * 1.6);
+    let nearest: { ident: string; d: number; b: number } | null = null;
     for (const ap of aps) {
       if (rangeNm > 40 && ap.type === 2) continue;
-      for (const r of ap.runways) {
-        const a = toXY(r.le.lat, r.le.lon);
-        const b = toXY(r.he.lat, r.he.lon);
-        ctx.strokeStyle = r.hard ? '#e8eef7' : '#7fae6a';
-        ctx.lineWidth = rangeNm <= 10 ? 3 : 2;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
       const p = toXY(ap.lat, ap.lon);
+      if (!nearest || p.d < nearest.d) nearest = { ident: ap.ident, d: p.d, b: bearing(lat, lon, ap.lat, ap.lon) };
+      if (rangeNm <= 20) {
+        for (const r of ap.runways) {
+          const a = toXY(r.le.lat, r.le.lon);
+          const b = toXY(r.he.lat, r.he.lon);
+          ctx.strokeStyle = AV.white;
+          ctx.lineWidth = (rangeNm <= 5 ? 4 : 2.5) * u;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
       if (rangeNm <= 40 || ap.type === 0) {
-        ctx.fillStyle = ap.type === 0 ? '#4ee6ff' : '#9fb4c8';
-        ctx.font = '600 10px ui-monospace, Menlo, monospace';
-        ctx.fillText(ap.ident, p.x, p.y - 7);
+        star(ctx, p.x, p.y, 7 * u, AV.magenta, 1.8 * u);
+        text(ap.ident, p.x + 10 * u, p.y + 16 * u, 15 * u, AV.magenta, 'left');
       }
     }
 
-    // Traffic.
+    // Traffic (TCAS symbology).
     for (const tr of traffic) {
       const p = toXY(tr.lat, tr.lon);
       if (p.d > rangeNm * NM * 1.3) continue;
       const rel = Math.round((tr.altFt - t.altitude * 3.28084) / 100);
-      const close = Math.abs(rel) < 10 && p.d < 5 * NM;
+      const close = Math.abs(rel) < 10 && p.d < 3 * NM;
+      const ta = Math.abs(rel) < 20 && p.d < 6 * NM;
+      const col = close ? AV.red : ta ? AV.amber : AV.white;
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.rotate(((tr.heading - up) * Math.PI) / 180);
-      ctx.fillStyle = close ? '#ffb238' : '#ff5af0';
+      ctx.fillStyle = col;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.8 * u;
+      const s = 7 * u;
       ctx.beginPath();
-      ctx.moveTo(0, -7);
-      ctx.lineTo(5, 6);
-      ctx.lineTo(0, 3);
-      ctx.lineTo(-5, 6);
-      ctx.closePath();
-      ctx.fill();
+      if (close) ctx.rect(-s * 0.8, -s * 0.8, s * 1.6, s * 1.6);
+      else if (ta) ctx.arc(0, 0, s * 0.85, 0, Math.PI * 2);
+      else {
+        ctx.moveTo(0, -s);
+        ctx.lineTo(s, 0);
+        ctx.lineTo(0, s);
+        ctx.lineTo(-s, 0);
+        ctx.closePath();
+      }
+      if (close || ta) ctx.fill();
+      else ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = close ? '#ffb238' : '#ff9cf5';
-      ctx.font = '600 10px ui-monospace, Menlo, monospace';
-      ctx.fillText(`${tr.callsign} ${rel >= 0 ? '+' : ''}${rel}`, p.x, p.y + 17);
+      text(`${rel >= 0 ? '+' : '-'}${String(Math.abs(rel)).padStart(2, '0')}`, p.x, rel >= 0 ? p.y - 11 * u : p.y + 22 * u, 14 * u, col);
+      text(tr.callsign, p.x + 12 * u, p.y + 5 * u, 12 * u, 'rgba(255,255,255,0.7)', 'left', 500);
     }
+    ctx.restore();
 
-    // Own aircraft and heading line.
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.setLineDash([4, 4]);
-    const ha = ((t.heading - up) * Math.PI) / 180;
+    // Compass arc.
+    ctx.strokeStyle = AV.white;
+    ctx.lineWidth = 2 * u;
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.sin(ha) * R, cy - Math.cos(ha) * R);
+    ctx.arc(cx, cy, R, rad(-90 - 60), rad(-90 + 60));
     ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#ffe14a';
+    for (let d = 0; d < 360; d += 5) {
+      const rel = ((d - up + 540) % 360) - 180;
+      if (Math.abs(rel) > 60) continue;
+      const a = rad(rel - 90);
+      const l = (d % 10 === 0 ? 16 : 9) * u;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+      ctx.lineTo(cx + Math.cos(a) * (R - l), cy + Math.sin(a) * (R - l));
+      ctx.stroke();
+      if (d % 10 === 0) {
+        ctx.save();
+        ctx.translate(cx + Math.cos(a) * (R - 32 * u), cy + Math.sin(a) * (R - 32 * u));
+        ctx.rotate(rad(rel));
+        text(String(d / 10), 0, 7 * u, (d % 30 === 0 ? 22 : 17) * u, AV.white);
+        ctx.restore();
+      }
+    }
+    // Track diamond.
+    const trRel = ((t.track - up + 540) % 360) - 180;
+    if (Math.abs(trRel) < 60 && t.groundSpeed > 2) {
+      const a = rad(trRel - 90);
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * (R + 9 * u), cy + Math.sin(a) * (R + 9 * u));
+      ctx.rotate(rad(trRel));
+      ctx.strokeStyle = AV.green;
+      ctx.lineWidth = 2 * u;
+      ctx.beginPath();
+      ctx.moveTo(0, -8 * u);
+      ctx.lineTo(6 * u, 0);
+      ctx.lineTo(0, 8 * u);
+      ctx.lineTo(-6 * u, 0);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+      // Track line.
+      ctx.strokeStyle = 'rgba(44,255,90,0.6)';
+      ctx.setLineDash([4 * u, 6 * u]);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // Selected heading.
+    if (selHeading !== undefined) {
+      const rel = ((selHeading - up + 540) % 360) - 180;
+      if (Math.abs(rel) < 60) {
+        const a = rad(rel - 90);
+        ctx.save();
+        ctx.translate(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+        ctx.rotate(rad(rel));
+        ctx.fillStyle = AV.cyan;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-8 * u, -13 * u);
+        ctx.lineTo(8 * u, -13 * u);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else text(String(Math.round(selHeading) % 360).padStart(3, '0'), rel < 0 ? 40 * u : W - 40 * u, cy - R * 0.62, 18 * u, AV.cyan);
+    }
+    // Lubber line.
+    ctx.fillStyle = AV.yellow;
+    ctx.fillRect(cx - 2 * u, cy - R - 22 * u, 4 * u, 26 * u);
+    // Own aircraft.
+    ctx.strokeStyle = AV.yellow;
+    ctx.lineWidth = 4 * u;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 10);
-    ctx.lineTo(cx + 8, cy + 8);
-    ctx.lineTo(cx, cy + 4);
-    ctx.lineTo(cx - 8, cy + 8);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(cx, cy - 18 * u);
+    ctx.lineTo(cx, cy + 22 * u);
+    ctx.moveTo(cx - 20 * u, cy - 2 * u);
+    ctx.lineTo(cx + 20 * u, cy - 2 * u);
+    ctx.moveTo(cx - 8 * u, cy + 18 * u);
+    ctx.lineTo(cx + 8 * u, cy + 18 * u);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
 
-    ctx.fillStyle = '#4ee6ff';
-    ctx.textAlign = 'left';
-    ctx.font = '700 11px ui-monospace, Menlo, monospace';
-    ctx.fillText(`TRK ${String(Math.round(t.track) % 360).padStart(3, '0')}`, 8, 16);
-    ctx.textAlign = 'right';
-    ctx.fillText(`${rangeNm} NM`, S - 8, 16);
-    ctx.fillText(`GS ${Math.round(t.groundSpeed / 0.514444)}`, S - 8, S - 8);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.fillText(`${traffic.length} traffic`, 8, S - 8);
+    // Data fields.
+    const gs = Math.round(t.groundSpeed / 0.514444);
+    const tas = Math.round(t.tas / 0.514444);
+    text('GS', 10 * u, 26 * u, 16 * u, AV.white, 'left');
+    text(String(gs), 40 * u, 26 * u, 21 * u, AV.green, 'left', 700);
+    text('TAS', 98 * u, 26 * u, 16 * u, AV.white, 'left');
+    text(String(tas), 136 * u, 26 * u, 21 * u, AV.green, 'left', 700);
+    // Wind estimate from drift (track vs heading).
+    const drift = ((t.track - t.heading + 540) % 360) - 180;
+    if (t.tas > 25 && !t.onGround) {
+      text(`${drift >= 0 ? 'R' : 'L'}${Math.abs(drift).toFixed(0)}°`, 10 * u, 50 * u, 16 * u, AV.green, 'left');
+    }
+    if (nearest) {
+      text(nearest.ident, W - 10 * u, 26 * u, 19 * u, AV.white, 'right', 700);
+      text(`${String(Math.round(nearest.b) % 360).padStart(3, '0')}°`, W - 10 * u, 50 * u, 18 * u, AV.green, 'right');
+      text(`${(nearest.d / NM).toFixed(nearest.d < 10 * NM ? 1 : 0)} NM`, W - 10 * u, 74 * u, 18 * u, AV.green, 'right');
+    }
+    text(`${rangeNm} NM`, W - 10 * u, H - 12 * u, 16 * u, AV.cyan, 'right');
+    text(`HDG ${String(Math.round(t.heading) % 360).padStart(3, '0')}`, 10 * u, H - 12 * u, 16 * u, AV.green, 'left');
+    if (traffic.length) text(`TFC ${traffic.length}`, 10 * u, H - 36 * u, 14 * u, AV.white, 'left', 500);
     ctx.restore();
   }
+}
+
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, lw: number): void {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 4;
+    ctx.moveTo(x - Math.cos(a) * r, y - Math.sin(a) * r);
+    ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+  }
+  ctx.stroke();
 }

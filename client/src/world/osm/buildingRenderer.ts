@@ -143,7 +143,7 @@ void main()
         vec3 R = reflect(-V, N);
         float rUp = dot(R, up);
         vec3 sky = mix(vec3(0.62, 0.68, 0.74), vec3(0.30, 0.44, 0.66), clamp(rUp, 0.0, 1.0));
-        vec3 refl = mix(vec3(0.16, 0.16, 0.15), sky, smoothstep(-0.15, 0.08, rUp)) * mix(0.03, 1.0, day);
+        vec3 refl = mix(vec3(0.3, 0.31, 0.3), sky, smoothstep(-0.35, 0.05, rUp)) * mix(0.03, 1.0, day);
         float fres = 0.18 + 0.82 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
         float reflAmt = mix(0.35, 0.75, office) * mix(1.0, 0.4, u_night);
         vec3 interior = vec3(0.07, 0.075, 0.08) * (0.6 + 0.8 * t.rgb) * (0.5 + day * 0.5);
@@ -155,7 +155,7 @@ void main()
         // Night: a random subset of windows is lit, warm in homes and cooler in offices.
         float lit = step(r, v_color.a) * u_night;
         vec3 warm = mix(vec3(1.0, 0.72, 0.38), vec3(1.0, 0.86, 0.62), hash12(win + 7.0));
-        vec3 cool = mix(vec3(0.86, 0.92, 1.0), vec3(1.0, 0.95, 0.85), hash12(win + 3.0));
+        vec3 cool = mix(vec3(0.72, 0.78, 0.84), vec3(0.86, 0.82, 0.72), hash12(win + 3.0));
         vec3 lampCol = mix(warm, cool, office) * (0.55 + 0.6 * hash12(win + 11.0));
         emissive = lampCol * lit * glassMask * (0.45 + 0.55 * t.rgb);
     } else if (kind < 2.5) {
@@ -170,7 +170,7 @@ void main()
     }
 
     float upness = dot(N, up) * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.022, 0.026, 0.04), vec3(0.4, 0.43, 0.5), day) * mix(0.72, 1.0, upness);
+    vec3 ambient = mix(vec3(0.035, 0.04, 0.06), vec3(0.4, 0.43, 0.5), day) * mix(0.72, 1.0, upness);
     // Street level glow at night.
     ambient += vec3(0.09, 0.06, 0.03) * u_night * (1.0 - smoothstep(0.0, 3.0, v_uv.y)) * step(kind, 0.5);
     vec3 diffuse = sunCol * max(ndl, 0.0) * sunVis * 0.95;
@@ -213,7 +213,7 @@ export class CityMeshPrimitive {
   private rs: any = null;
   private texture: any = null;
   private destroyed = false;
-  private credit = new Cesium.Credit(OSM_ATTRIBUTION, false);
+  private credit = new Cesium.Credit(OSM_ATTRIBUTION, true);
   private now = 0;
 
   /** Upload budget per frame, bytes. */

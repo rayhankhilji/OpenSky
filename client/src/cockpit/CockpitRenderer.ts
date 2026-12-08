@@ -25,7 +25,7 @@ import {
   Color,
   DirectionalLight,
   HemisphereLight,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
   Scene,
@@ -78,6 +78,8 @@ export class CockpitRenderer {
   private nightK = 0;
   private cleared = true;
   private removePost: () => void;
+  /** Debug: override the camera with a body-frame eye/target (and vertical fov, deg). */
+  debugCamera: { eye: V3; target: V3; fovy?: number } | null = null;
 
   constructor(private cesiumScene: Cesium.Scene) {
     this.canvas = document.createElement('canvas');
@@ -101,7 +103,7 @@ export class CockpitRenderer {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.shadowMap.type = PCFShadowMap;
 
     const pmrem = new PMREMGenerator(this.renderer);
     this.envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -249,11 +251,18 @@ export class CockpitRenderer {
     const db = qrotInv(f.q, { x: d.x, y: d.y, z: d.z });
     const ub = qrotInv(f.q, { x: u.x, y: u.y, z: u.z });
     const c3 = this.camera;
-    c3.position.set(pb.x, pb.y, pb.z);
-    c3.up.set(ub.x, ub.y, ub.z);
-    c3.lookAt(pb.x + db.x, pb.y + db.y, pb.z + db.z);
+    const dbg = this.debugCamera;
+    if (dbg) {
+      c3.position.set(dbg.eye.x, dbg.eye.y, dbg.eye.z);
+      c3.up.set(0, 0, -1);
+      c3.lookAt(dbg.target.x, dbg.target.y, dbg.target.z);
+    } else {
+      c3.position.set(pb.x, pb.y, pb.z);
+      c3.up.set(ub.x, ub.y, ub.z);
+      c3.lookAt(pb.x + db.x, pb.y + db.y, pb.z + db.z);
+    }
     const fr = cam.frustum as Cesium.PerspectiveFrustum;
-    const fovy = fr.fovy ?? (60 * Math.PI) / 180;
+    const fovy = dbg?.fovy ? (dbg.fovy * Math.PI) / 180 : fr.fovy ?? (60 * Math.PI) / 180;
     const aspect = w / Math.max(1, h);
     if (Math.abs(c3.fov - fovy * RAD) > 1e-4 || Math.abs(c3.aspect - aspect) > 1e-6) {
       c3.fov = fovy * RAD;

@@ -56,7 +56,7 @@ class TrainerCockpit extends CockpitBase implements CockpitModel {
     const M = {
       panel: std(0x2c2f33, 0.55, 0.05),
       glare: std(0x161718, 0.95),
-      trim: std(0xa29e95, 0.8),
+      trim: std(0x77746e, 0.7),
       trimDark: std(0x55534f, 0.75),
       headliner: std(0xbdb8ad, 0.95, 0, { side: DoubleSide }),
       carpet: std(0x2b2d31, 1),
@@ -64,29 +64,29 @@ class TrainerCockpit extends CockpitBase implements CockpitModel {
       fabric: std(0x5c5850, 0.95),
       frame: std(0x2a2a2c, 0.5, 0.4),
       white: std(0xeeeeea, 0.38),
-      shell: std(0x8e8a82, 0.85, 0, { side: DoubleSide }),
+      shell: std(0x85827b, 0.85, 0, { side: DoubleSide }),
     };
 
     // ------------------------------------------------------------------ instrument panel
     const spots: Record<string, GaugeSpot> = {
-      asi: { x: -0.37, y: 0.115, r: 0.04 },
-      ai: { x: -0.27, y: 0.115, r: 0.04 },
-      alt: { x: -0.17, y: 0.115, r: 0.04 },
-      tc: { x: -0.37, y: 0.02, r: 0.04 },
-      hi: { x: -0.27, y: 0.02, r: 0.04 },
-      vsi: { x: -0.17, y: 0.02, r: 0.04 },
-      tach: { x: -0.37, y: -0.078, r: 0.036 },
-      egt: { x: -0.27, y: -0.083, r: 0.027 },
-      vac: { x: -0.18, y: -0.083, r: 0.027 },
-      clock: { x: -0.462, y: 0.13, r: 0.026 },
-      fuel: { x: -0.462, y: 0.058, r: 0.027 },
-      oil: { x: -0.462, y: -0.016, r: 0.027 },
-      amp: { x: -0.462, y: -0.09, r: 0.027 },
-      nav1: { x: -0.075, y: 0.115, r: 0.037 },
-      nav2: { x: -0.075, y: 0.02, r: 0.037 },
-      adf: { x: -0.075, y: -0.078, r: 0.033 },
+      asi: { x: -0.37, y: 0.14, r: 0.04 },
+      ai: { x: -0.27, y: 0.14, r: 0.04 },
+      alt: { x: -0.17, y: 0.14, r: 0.04 },
+      tc: { x: -0.37, y: 0.045, r: 0.04 },
+      hi: { x: -0.27, y: 0.045, r: 0.04 },
+      vsi: { x: -0.17, y: 0.045, r: 0.04 },
+      tach: { x: -0.37, y: -0.052, r: 0.036 },
+      egt: { x: -0.27, y: -0.06, r: 0.027 },
+      vac: { x: -0.18, y: -0.06, r: 0.027 },
+      clock: { x: -0.462, y: 0.15, r: 0.026 },
+      fuel: { x: -0.462, y: 0.08, r: 0.027 },
+      oil: { x: -0.462, y: 0.01, r: 0.027 },
+      amp: { x: -0.462, y: -0.06, r: 0.027 },
+      nav1: { x: -0.075, y: 0.14, r: 0.037 },
+      nav2: { x: -0.075, y: 0.045, r: 0.037 },
+      adf: { x: -0.075, y: -0.052, r: 0.033 },
     };
-    const stack = { x: 0.112, y: 0.025, w: 0.205, h: 0.33 };
+    const stack = { x: 0.112, y: 0.035, w: 0.205, h: 0.35 };
     const holes: Hole[] = Object.values(spots).map((s) => ({ kind: 'circle' as const, x: s.x, y: s.y, r: s.r + 0.002 }));
     holes.push({ kind: 'rect', x: stack.x, y: stack.y, w: stack.w, h: stack.h, r: 0.003 });
     const outline = roundRectShape(PW, PH, 0.02);
@@ -192,11 +192,8 @@ class TrainerCockpit extends CockpitBase implements CockpitModel {
     // A-pillars, windshield top bow and centre strip.
     for (const s of [-1, 1]) {
       k.tube(M.trim, [[s * 0.525, -0.11, -0.97], [s * 0.505, 0.1, -0.73], [s * 0.48, 0.33, -0.43]], 0.03, 12, 8);
-      // Door front post down to the floor.
-      k.tube(M.trim, [[s * 0.53, -0.1, -0.9], [s * 0.535, -0.45, -0.8], [s * 0.53, -1.0, -0.78]], 0.035, 10, 8);
     }
     k.rbox(M.trim, [1.0, 0.07, 0.1], 0.02, [0, 0.34, -0.43], [35, 0, 0]);
-    k.box(M.trim, [0.025, 0.02, 0.62], [0, 0.33, -0.72], [-37, 0, 0]);
     // Thin glass in the windshield (slight tint & reflections).
     k.quad(glassFor(this), [-0.52, -0.075, -0.955], [0.52, -0.075, -0.955], [0.48, 0.325, -0.44], [-0.48, 0.325, -0.44]);
 
@@ -300,7 +297,7 @@ class TrainerCockpit extends CockpitBase implements CockpitModel {
   }
 
   private buildSide(k: Kit, s: number, M: Record<string, MeshStandardMaterial>): void {
-    const win: [number, number][] = [[-0.8, -0.1], [-0.47, 0.27], [0.5, 0.285], [0.5, -0.26], [-0.6, -0.26]];
+    const win: [number, number][] = [[-0.74, -0.12], [-0.48, 0.27], [0.5, 0.285], [0.5, -0.26], [-0.6, -0.26]];
     const rear: [number, number][] = [[0.66, -0.22], [0.66, 0.26], [1.28, 0.22], [1.3, -0.18]];
     // Wall outline in (forward, up) coordinates.
     const outline: [number, number][] = [[1.2, -1.0], [-1.18, -1.0], [-1.18, -0.3], [-0.96, -0.09], [-0.42, 0.33], [1.52, 0.33], [1.52, -1.0]];
@@ -310,7 +307,7 @@ class TrainerCockpit extends CockpitBase implements CockpitModel {
     k.extrude(M.shell, wall, 0.015, [x, 0, 0], [0, s < 0 ? 90 : -90, 0], 0, 2);
     // Window trims.
     for (const w of [win, rear]) {
-      const outer = offsetPoly(w, 0.03);
+      const outer = offsetPoly(w, 0.022);
       const sh = sideWallShape(outer, [w], s);
       k.extrude(M.trim, sh, 0.04, [x - s * 0.02, 0, 0], [0, s < 0 ? 90 : -90, 0], 0.006, 2);
     }

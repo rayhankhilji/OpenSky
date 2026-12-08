@@ -26,7 +26,7 @@ export class OsmOverlayProvider {
   readonly minimumLevel = 0;
   readonly tileDiscardPolicy = undefined;
   readonly errorEvent = new Cesium.Event();
-  readonly credit = new Cesium.Credit(OSM_ATTRIBUTION, false);
+  readonly credit = new Cesium.Credit(OSM_ATTRIBUTION, true);
   readonly proxy = undefined;
   readonly hasAlphaChannel = true;
   private inFlight = 0;

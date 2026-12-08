@@ -115,7 +115,7 @@ type RGB = [number, number, number];
 const P = {
   resWall: [[214, 196, 170], [228, 216, 194], [200, 186, 160], [236, 232, 222], [222, 206, 160], [196, 190, 182], [214, 180, 150], [188, 196, 188]] as RGB[],
   brick: [[158, 84, 62], [172, 98, 72], [138, 72, 56], [186, 122, 92], [150, 100, 80]] as RGB[],
-  frame: [[205, 205, 205], [160, 165, 170], [96, 100, 106], [222, 220, 212], [126, 134, 144], [70, 74, 80]] as RGB[],
+  frame: [[205, 205, 205], [160, 165, 170], [96, 100, 106], [222, 220, 212], [126, 134, 144], [70, 74, 80], [214, 204, 184], [196, 184, 166], [236, 234, 228], [124, 100, 84], [176, 160, 140]] as RGB[],
   stone: [[212, 198, 172], [192, 178, 152], [226, 216, 196], [176, 164, 148], [200, 192, 180]] as RGB[],
   industrial: [[196, 200, 202], [172, 182, 192], [212, 206, 190], [152, 162, 166], [204, 194, 172], [130, 150, 170]] as RGB[],
   terminal: [[226, 228, 230], [204, 208, 214], [188, 194, 200]] as RGB[],
@@ -199,7 +199,7 @@ function styleFor(cls: Cls, h: number, area: number, r: () => number): number {
     case Cls.Airport:
       if (area > 2500 && h >= 8) return r() < 0.75 ? S.TERMINAL : S.OFFICE_RIBBON;
       if (area > 1200) return S.INDUSTRIAL;
-      return r() < 0.5 ? S.OFFICE_RIBBON : S.WAREHOUSE;
+      return r() < 0.5 ? S.OFFICE_RIBBON : S.OFFICE_GRID;
     case Cls.Industrial:
       if (area > 600 || h < 9) return r() < 0.65 ? S.INDUSTRIAL : S.WAREHOUSE;
       return pick([S.WAREHOUSE, S.OFFICE_RIBBON, S.RES_BRICK], r);
@@ -235,7 +235,7 @@ function coloursFor(style: number, cls: Cls, osm: RGB | null, r: () => number): 
     case S.OFFICE_RIBBON:
     case S.OFFICE_GRID:
       wall = pick(P.frame, r);
-      lit = 0.25 + r() * 0.4;
+      lit = 0.12 + r() * 0.3;
       break;
     case S.CLASSIC:
     case S.MIXED:
@@ -286,6 +286,7 @@ const LIGHT_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'ter
 
 async function prepare(x: number, y: number, opts: PrepareOptions): Promise<PrepareResult> {
   const vt = await getTile(TILE_Z, x, y);
+  const t0 = performance.now();
   const key = tileKey(TILE_Z, x, y);
   const [lon0, lat0] = tileToLonLat(x + 0.5, y + 0.5, TILE_Z);
   const frame = new EnuFrame(lon0, lat0);
@@ -306,7 +307,7 @@ async function prepare(x: number, y: number, opts: PrepareOptions): Promise<Prep
 
   if (!vt) {
     pending.set(key, prep);
-    return { samples: new Float64Array(0), buildings: 0 };
+    return { samples: new Float64Array(0), buildings: 0, ms: 0 };
   }
 
   // Landuse zones for building classification (pixel space).
@@ -504,7 +505,7 @@ async function prepare(x: number, y: number, opts: PrepareOptions): Promise<Prep
 
   prep.samples = samples.length / 2;
   pending.set(key, prep);
-  return { samples: new Float64Array(samples), buildings: prep.buildings.length };
+  return { samples: new Float64Array(samples), buildings: prep.buildings.length, ms: performance.now() - t0 };
 }
 
 function reverseTriplets(a: number[]): void {
@@ -966,7 +967,18 @@ async function raster(z: number, x: number, y: number, size: number, layers: Ras
   const pxPerM = 1 / mPerPx;
 
   const canvas = new OffscreenCanvas(size, size);
-  const ctx = canvas.getContext('2d')!;
+  const main = canvas.getContext('2d')!;
+  // Each surface type is drawn opaque on a scratch layer, then composited with its own opacity
+  // (so overlapping strokes do not darken, and the imagery shows through a little).
+  const layer = new OffscreenCanvas(size, size);
+  const ctx = layer.getContext('2d')!;
+  const flush = (alpha: number) => {
+    main.globalAlpha = alpha;
+    main.drawImage(layer, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    ctx.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
+  };
   ctx.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -987,44 +999,41 @@ async function raster(z: number, x: number, y: number, size: number, layers: Ras
   };
   let drew = false;
 
-  if (layers.airport && (data.aprons.length || data.taxiways.length)) {
-    if (data.aprons.length) {
-      ctx.fillStyle = '#9d9d97';
-      for (const poly of data.aprons) {
-        path(poly, true);
-        ctx.fill('evenodd');
-      }
-      // Concrete slab joints when close.
-      if (pxPerM > 1.2) {
-        ctx.save();
-        for (const poly of data.aprons) {
-          path(poly, true);
-          ctx.clip('evenodd');
-        }
-        ctx.strokeStyle = 'rgba(70,70,66,0.35)';
-        ctx.lineWidth = Math.max(0.6 / scale, 0.15 * unitsPerM);
-        const step = 7.5 * unitsPerM;
-        ctx.beginPath();
-        for (let gx = Math.floor(ox / step) * step; gx < ox + span; gx += step) {
-          ctx.moveTo(gx, oy);
-          ctx.lineTo(gx, oy + span);
-        }
-        for (let gy = Math.floor(oy / step) * step; gy < oy + span; gy += step) {
-          ctx.moveTo(ox, gy);
-          ctx.lineTo(ox + span, gy);
-        }
-        ctx.stroke();
-        ctx.restore();
-      }
-      drew = true;
+  if (layers.airport && data.aprons.length) {
+    ctx.fillStyle = '#a2a29c';
+    for (const poly of data.aprons) {
+      path(poly, true);
+      ctx.fill('evenodd');
     }
-    if (data.taxiways.length) {
-      ctx.strokeStyle = '#535457';
-      ctx.lineWidth = Math.max(1 / scale, 23 * unitsPerM);
-      path(data.taxiways, false);
+    // Concrete slab joints when close.
+    if (pxPerM > 1.2) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.strokeStyle = 'rgba(60,60,56,0.5)';
+      ctx.lineWidth = Math.max(0.6 / scale, 0.15 * unitsPerM);
+      const step = 7.5 * unitsPerM;
+      ctx.beginPath();
+      for (let gx = Math.floor(ox / step) * step; gx < ox + span; gx += step) {
+        ctx.moveTo(gx, oy);
+        ctx.lineTo(gx, oy + span);
+      }
+      for (let gy = Math.floor(oy / step) * step; gy < oy + span; gy += step) {
+        ctx.moveTo(ox, gy);
+        ctx.lineTo(ox + span, gy);
+      }
       ctx.stroke();
-      drew = true;
+      ctx.restore();
     }
+    flush(0.42);
+    drew = true;
+  }
+  if (layers.airport && data.taxiways.length) {
+    ctx.strokeStyle = '#4c4d50';
+    ctx.lineWidth = Math.max(1 / scale, 23 * unitsPerM);
+    path(data.taxiways, false);
+    ctx.stroke();
+    flush(0.55);
+    drew = true;
   }
 
   if (layers.roads && data.roads.length) {
@@ -1036,27 +1045,30 @@ async function raster(z: number, x: number, y: number, size: number, layers: Ras
         ctx.strokeStyle = color(r);
         ctx.lineWidth = Math.max(ROAD_STYLE[r.cls].minPx, wpx) / scale;
         const d = dash?.(r);
-        ctx.setLineDash(d ? d.map((v) => (v * unitsPerM)) : []);
+        ctx.setLineDash(d ? d.map((v) => v * unitsPerM) : []);
         path(r.lines, false);
         ctx.stroke();
         drew = true;
       }
       ctx.setLineDash([]);
     };
-    // Lower zooms only show the bigger roads.
+    // Lower zooms only show the bigger roads, more transparently.
     const minOrder = z <= 12 ? 6 : z === 13 ? 4 : z === 14 ? 2 : 0;
     // Kerbs/shoulders, then asphalt.
     if (pxPerM > 0.5) draw(minOrder, (r) => r.order >= 2 && r.cls !== 'rail' && r.cls !== 'transit', (r) => r.width + 1.6, () => '#6d6d68');
     draw(minOrder, () => true, (r) => r.width, (r) => (r.bridge ? '#56575a' : ROAD_STYLE[r.cls].color));
+    flush(z <= 13 ? 0.55 : 0.82);
     // Rail sleepers / markings when close.
     if (pxPerM > 1.2) {
       draw(minOrder, (r) => r.cls === 'rail' || r.cls === 'transit', () => 1.6, () => '#6f6a62', () => [0.4, 0.6]);
       // Edge lines on big roads.
-      draw(minOrder, (r) => r.order >= 6, (r) => r.width - 1.2, () => 'rgba(230,230,220,0.55)');
+      draw(minOrder, (r) => r.order >= 6, (r) => r.width - 1.2, () => '#d8d8cc');
       draw(minOrder, (r) => r.order >= 6, (r) => r.width - 1.6, (r) => ROAD_STYLE[r.cls].color);
+      flush(0.82);
       // Centre / lane lines.
-      draw(minOrder, (r) => r.order >= 4 && !r.oneway, () => 0.25, () => 'rgba(236,236,226,0.8)', () => [3, 6]);
-      draw(minOrder, (r) => r.order >= 7 && r.oneway, () => 0.2, () => 'rgba(236,236,226,0.75)', () => [3, 9]);
+      draw(minOrder, (r) => r.order >= 4 && !r.oneway, () => 0.25, () => '#ecece2', () => [3, 6]);
+      draw(minOrder, (r) => r.order >= 7 && r.oneway, () => 0.2, () => '#ecece2', () => [3, 9]);
+      flush(0.7);
     }
   }
 
@@ -1067,19 +1079,14 @@ async function raster(z: number, x: number, y: number, size: number, layers: Ras
     ctx.stroke();
     if (pxPerM > 0.8) {
       // Taxiway edge markings.
-      ctx.strokeStyle = 'rgba(232,194,58,0.8)';
       ctx.lineWidth = Math.max(0.8, 0.3 * pxPerM) / scale;
       ctx.setLineDash([]);
       for (const off of [-11, 11]) offsetStroke(ctx, data.taxiways, off * unitsPerM, visible);
     }
+    flush(0.9);
   }
 
   if (!drew) return null;
-  // Let a little of the imagery through.
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fillStyle = 'rgba(0,0,0,0.14)';
-  ctx.fillRect(0, 0, size, size);
   return canvas.transferToImageBitmap();
 }
 
