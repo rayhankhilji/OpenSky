@@ -74,7 +74,7 @@ EMSCRIPTEN_KEEPALIVE int jsb_init(double lat, double lon, double altFt, double t
   try {
     auto ic = exec->GetIC();
     ic->SetTerrainElevationFtIC(terrainFt);
-    ic->SetLatitudeDegIC(lat);
+    ic->SetGeodLatitudeDegIC(lat);
     ic->SetLongitudeDegIC(lon);
     ic->SetAltitudeASLFtIC(altFt);
     ic->SetPsiDegIC(hdg);
