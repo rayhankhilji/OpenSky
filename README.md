@@ -259,3 +259,8 @@ This downloads the latest OurAirports CSVs and rewrites `client/public/data/airp
   [OpenFreeMap](https://openfreemap.org/) (OpenMapTiles schema).
 - Night lights: NASA Earth Observatory / GIBS, VIIRS Black Marble.
 - [Three.js](https://threejs.org/) (MIT) for the 3D cockpits.
+- Flight dynamics: [JSBSim](https://github.com/JSBSim-Team/jsbsim) (LGPL-2.1), compiled to WebAssembly,
+  with its stock C172P model. Build script in `jsbsim-wasm/`.
+- Cessna 172P exterior, 3D cockpit and liveries: the [FlightGear c172p](https://github.com/c172p-team/c172p)
+  team (GPL-2), converted to glTF by `scripts/ac2gltf/`. It ships as a separate asset with its own
+  licence and source notes in `client/public/aircraft/c172p/`; the OpenSky code stays MIT.
