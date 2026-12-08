@@ -12,6 +12,7 @@ import { CameraController, CAMERA_LABELS, CAMERA_MODES, type CameraMode } from '
 import { FlightModel, type Telemetry } from './sim/flightModel';
 import { DEG, FT, KT, qfromBasis, RAD, v3, vadd, vcross, vdot, vscale, type V3 } from './sim/math';
 import { JsbFlightModel } from './sim/jsbFlightModel';
+import { FgPropertySource, type FgPropContext } from './models/fgProps';
 import { defaultAutopilot, type AircraftDef, type PhysEnv } from './sim/types';
 import { Hud, type Tool } from './ui/hud';
 import { Menu } from './ui/menu';
@@ -50,6 +51,7 @@ class Game {
   def: AircraftDef = aircraftById(this.settings.aircraft);
   fm: FlightModel | JsbFlightModel | null = null;
   private jsbCache = new Map<string, Promise<JsbFlightModel>>();
+  private fgProps: FgPropertySource | null = null;
   visual: AircraftVisual | null = null;
   cockpit: CockpitRenderer | null = null;
   env: PhysEnv | null = null;
@@ -126,6 +128,20 @@ class Game {
     this.menu.show(false);
     window.addEventListener('resize', () => this.pfd.resize());
     window.addEventListener('beforeunload', () => saveSettings(this.settings));
+  }
+
+  private fgPropContext(fm: JsbFlightModel): FgPropContext {
+    return {
+      inputs: this.controls.inputs,
+      internalView: () => this.camera.activeShot === 'cockpit',
+      localSeconds: () => {
+        const t = Cesium.JulianDate.toDate(this.world.viewer.clock.currentTime);
+        const utc = t.getUTCHours() * 3600 + t.getUTCMinutes() * 60 + t.getUTCSeconds();
+        return (((utc + (this.currentLatLon().lon / 15) * 3600) % 86400) + 86400) % 86400;
+      },
+      temperatureC: () => (fm.jsb.get('atmosphere/T-R') - 491.67) / 1.8,
+      rain: () => 0,
+    };
   }
 
   private callsign(): string {
@@ -366,8 +382,11 @@ class Game {
         local: true,
         enginePositions: def.engine.positions,
         tail: { x: Math.min(...def.contacts.map((c) => c.pos.x)) - 0.5, y: 0, z: 0 },
+        fg: fgVisual(def),
       });
     }
+    this.fgProps = fm instanceof JsbFlightModel && def.fgModel ? new FgPropertySource(fm, this.fgPropContext(fm)) : null;
+    this.visual.propSource = this.fgProps;
     const firstFlight = !this.flying;
     const view = firstFlight ? this.settings.camera.defaultView : this.camera.mode === 'tower' || this.camera.mode === 'flyby' ? 'chase' : this.camera.mode;
     this.setCamera(view, false);
@@ -668,9 +687,11 @@ class Game {
     const inCockpit = this.camera.activeShot === 'cockpit';
     document.body.classList.toggle('view-cockpit', inCockpit);
     this.visual?.setCockpitView(inCockpit);
+    this.fgProps?.update(dt);
     this.visual?.update(vs, now / 1000);
+    // FlightGear models carry their own 3D cockpit; the generic one is only for the others.
     this.cockpit?.setAircraft(def);
-    this.cockpit?.setActive(inCockpit && !fm.crashed);
+    this.cockpit?.setActive(inCockpit && !fm.crashed && !def.fgModel);
 
     // Camera.
     const groundH = tel.altitude - tel.agl - FlightModel.groundHeight(def);
@@ -778,6 +799,7 @@ class Game {
       local: false,
       enginePositions: def.engine.positions,
       tail: { x: Math.min(...def.contacts.map((c) => c.pos.x)) - 0.5, y: 0, z: 0 },
+      fg: fgVisual(def),
     });
     const label = this.labels.add({
       position: Cesium.Cartesian3.ZERO,
@@ -886,3 +908,10 @@ game.start().catch((e) => {
 });
 (window as unknown as { opensky: Game }).opensky = game;
 if (import.meta.env.DEV) (window as unknown as { Cesium: typeof Cesium }).Cesium = Cesium;
+
+/** Visual options for aircraft that use a converted FlightGear model. */
+function fgVisual(def: AircraftDef): { url: string; offset: V3 } | undefined {
+  if (!def.fgModel) return undefined;
+  const id = def.fgModel.id;
+  return { url: `${import.meta.env.BASE_URL}aircraft/${id}/${id}.glb`, offset: def.fgModel.origin };
+}

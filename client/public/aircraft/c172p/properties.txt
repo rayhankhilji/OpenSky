@@ -1,0 +1,305 @@
+# FlightGear property paths read by c172p.anim.json, with the number of animations using each.
+# "default" = value from c172p-set.xml when the sim does not supply it; "via" = the multiplayer alias it replaces.
+  22  /fdm/jsbsim/bushkit  default=0  via /sim/model/variant
+  16  /sim/time/elapsed-sec
+  12  /environment/aircraft-effects/glass-angle  default=1
+  10  /autopilot/kap140/panel/digit-mode  default=0
+  10  /autopilot/kap140/panel/state  default=0
+   9  /autopilot/kap140/panel/digit  default=0
+   9  /fdm/jsbsim/crash  default=0  via /sim/multiplay/generic/int[15]
+   9  /sim/model/c172p/lighting/gear-select
+   9  /surface-positions/rudder-pos-norm
+   7  /sim/current-view/internal
+   7  /sim/model/c172p/damage/left-wing  default=0  via /sim/multiplay/generic/int[18]
+   6  /instrumentation/adf/display-mode
+   6  /instrumentation/comm[1]/frequencies/selected-mhz
+   6  /instrumentation/comm[1]/frequencies/standby-mhz
+   6  /instrumentation/comm/frequencies/selected-mhz
+   6  /instrumentation/comm/frequencies/standby-mhz
+   6  /instrumentation/dme/miles-display
+   6  /nasal/tutorial/loaded
+   5  /autopilot/kap140/panel/hdg-timer  default=0
+   5  /autopilot/kap140/settings/lateral-arm  default=0
+   5  /autopilot/kap140/settings/lateral-mode  default=0
+   5  /engines/active-engine/rpm  via /engines/engine[2]/rpm
+   5  /instrumentation/adf/frequencies/selected-khz  default=200
+   5  /instrumentation/adf/right-display
+   5  /instrumentation/dme/min-kts-display
+   5  /instrumentation/nav[1]/frequencies/selected-mhz
+   5  /instrumentation/nav[1]/frequencies/standby-mhz
+   5  /instrumentation/nav/frequencies/selected-mhz
+   5  /instrumentation/nav/frequencies/standby-mhz
+   4  /consumables/fuel/tank[1]/selected  default=0
+   4  /consumables/fuel/tank[2]/selected  default=0
+   4  /consumables/fuel/tank[3]/selected  default=0
+   4  /consumables/fuel/tank/selected  default=0
+   4  /engines/active-engine/crashed  via /sim/multiplay/generic/int[3]
+   4  /sim/model/c172p/cockpit/pedals-rudder
+   4  /sim/model/c172p/cockpit/yoke-aileron
+   4  /surface-positions/flap-pos-norm
+   3  /autopilot/kap140/bad-condition  default=0
+   3  /autopilot/kap140/panel/baro-mode  default=0
+   3  /autopilot/kap140/panel/gs-timer
+   3  /autopilot/kap140/panel/nav-timer  default=0
+   3  /autopilot/kap140/settings/vertical-mode  default=0
+   3  /controls/flight/elevator-trim
+   3  /fdm/jsbsim/gear/unit[1]/broken  default=0  via /sim/multiplay/generic/int[7]
+   3  /fdm/jsbsim/gear/unit[2]/broken  default=0  via /sim/multiplay/generic/int[8]
+   3  /fdm/jsbsim/gear/unit/broken  default=0  via /sim/multiplay/generic/int[6]
+   3  /gear/gear[19]/position-norm  via /engines/engine[3]/n2
+   3  /gear/gear/compression-norm
+   3  /instrumentation/adf/adf-btn
+   3  /instrumentation/adf/enroute-timer/alarm-flash
+   3  /instrumentation/adf/model
+   3  /instrumentation/altimeter/indicated-altitude-ft
+   3  /instrumentation/dme/switch-min-kts
+   3  /instrumentation/heading-indicator/indicated-heading-deg
+   3  /sim/model/c172p/garmin196-visible  default=0
+   3  /sim/model/c172p/local-time-seconds
+   3  /sim/model/c172p/securing/cowl-plugs-visible  default=0
+   3  /sim/model/door-positions/leftDoor/position-norm-effective  via /sim/multiplay/generic/float[1]
+   3  /sim/model/door-positions/rightDoor/position-norm-effective  via /sim/multiplay/generic/float
+   2  /autopilot/kap140/panel/ap-timer  default=0
+   2  /autopilot/kap140/sensors/pitch-down  default=0
+   2  /autopilot/kap140/sensors/pitch-up  default=0
+   2  /autopilot/settings/heading-bug-deg
+   2  /consumables/fuel/contamination_allowed  default=0
+   2  /controls/gear/brake-left
+   2  /controls/gear/brake-right
+   2  /environment/aircraft-effects/cabin-air-set  default=0
+   2  /fdm/jsbsim/inertia/pointmass-weight-lbs[4]  via /payload/weight[4]/weight-lb
+   2  /gear/gear[20]/position-norm  via /engines/engine[4]/n2
+   2  /gear/gear[21]/position-norm  via /engines/engine[5]/n2
+   2  /gear/gear[22]/position-norm  via /engines/engine[6]/n2
+   2  /instrumentation/adf/bfo-btn
+   2  /instrumentation/adf/rotation-deg
+   2  /instrumentation/attitude-indicator/horizon-offset-deg
+   2  /instrumentation/attitude-indicator/indicated-roll-deg
+   2  /instrumentation/clock/lc2/indicated-hour
+   2  /instrumentation/clock/lc2/indicated-min
+   2  /instrumentation/dme/left-dot
+   2  /instrumentation/kma20/sens
+   2  /instrumentation/magnetic-compass/indicated-heading-deg-final
+   2  /instrumentation/magnetic-compass/pitch-deg
+   2  /instrumentation/magnetic-compass/roll-deg
+   2  /instrumentation/nav[1]/gs-in-range
+   2  /instrumentation/nav[1]/radials/selected-deg
+   2  /instrumentation/nav/gs-in-range
+   2  /instrumentation/nav/radials/selected-deg
+   2  /instrumentation/transponder/inputs/digit
+   2  /instrumentation/transponder/inputs/digit[1]
+   2  /instrumentation/transponder/inputs/digit[2]
+   2  /instrumentation/transponder/inputs/digit[3]
+   2  /sim/model/c172p/cockpit/control-lock-visible  default=0
+   2  /sim/model/c172p/cockpit/flaps-lever
+   2  /sim/model/c172p/cockpit/parking-lever
+   2  /sim/model/c172p/cockpit/view-deviation-card  default=0
+   2  /sim/model/c172p/cockpit/yoke-aileron-abs
+   2  /sim/model/c172p/damage/right-wing  default=0  via /sim/multiplay/generic/int[19]
+   2  /sim/model/c172p/digitalclock-visible  default=0
+   2  /sim/model/door-positions/baggageDoor/position-norm-effective  via /sim/multiplay/generic/float[2]
+   2  /sim/model/door-positions/gloveboxDoor/position-norm  via /sim/multiplay/generic/float[19]
+   2  /sim/model/door-positions/leftDoor/opened
+   2  /sim/model/door-positions/leftWindow/position-norm  via /sim/multiplay/generic/float[3]
+   2  /sim/model/door-positions/rightDoor/opened
+   2  /sim/model/door-positions/rightWindow/position-norm  via /sim/multiplay/generic/float[4]
+   2  /surface-positions/elevator-pos-norm
+   1  /autopilot/internal/target-altitude  default=0
+   1  /autopilot/internal/target-climb-rate  default=0
+   1  /autopilot/kap140/panel/alt-alert  default=0
+   1  /autopilot/kap140/panel/alt-alert-arm  default=0
+   1  /autopilot/kap140/panel/button-alt  default=0
+   1  /autopilot/kap140/panel/button-ap  default=0
+   1  /autopilot/kap140/panel/button-apr  default=0
+   1  /autopilot/kap140/panel/button-arm  default=0
+   1  /autopilot/kap140/panel/button-baro  default=0
+   1  /autopilot/kap140/panel/button-down  default=0
+   1  /autopilot/kap140/panel/button-hdg  default=0
+   1  /autopilot/kap140/panel/button-nav  default=0
+   1  /autopilot/kap140/panel/button-rev  default=0
+   1  /autopilot/kap140/panel/button-up  default=0
+   1  /autopilot/kap140/panel/digit-timer  default=0
+   1  /autopilot/kap140/panel/knob-inner-pos  default=0
+   1  /autopilot/kap140/panel/knob-outer-pos  default=0
+   1  /autopilot/kap140/pitch-axis-fail  default=0
+   1  /autopilot/kap140/powered  default=0
+   1  /autopilot/kap140/roll-axis-fail  default=0
+   1  /autopilot/kap140/sensors/pitch-trim  default=0
+   1  /autopilot/kap140/settings/cws  default=0
+   1  /autopilot/kap140/settings/from-hdg
+   1  /autopilot/kap140/settings/vertical-arm  default=0
+   1  /consumables/fuel/tank[1]/indicated-level-gal_us
+   1  /consumables/fuel/tank/indicated-level-gal_us
+   1  /controls/anti-ice/pitot-heat
+   1  /controls/circuit-breakers/autopilot  default=1
+   1  /controls/circuit-breakers/bcnlt  default=1
+   1  /controls/circuit-breakers/flaps  default=1
+   1  /controls/circuit-breakers/gear-advisory
+   1  /controls/circuit-breakers/gear-select
+   1  /controls/circuit-breakers/hydraulic-pump
+   1  /controls/circuit-breakers/instr  default=1
+   1  /controls/circuit-breakers/intlt  default=1
+   1  /controls/circuit-breakers/landing  default=1
+   1  /controls/circuit-breakers/master  default=1
+   1  /controls/circuit-breakers/navlt  default=1
+   1  /controls/circuit-breakers/pitot-heat  default=1
+   1  /controls/circuit-breakers/radio1  default=1
+   1  /controls/circuit-breakers/radio2  default=1
+   1  /controls/circuit-breakers/radio3  default=1
+   1  /controls/circuit-breakers/radio4  default=1
+   1  /controls/circuit-breakers/radio5  default=1
+   1  /controls/circuit-breakers/strobe  default=1
+   1  /controls/circuit-breakers/turn-coordinator  default=1
+   1  /controls/climate-control/overhead-vent-front-left  default=0
+   1  /controls/climate-control/overhead-vent-front-right  default=0
+   1  /controls/engines/current-engine/mixture  default=0
+   1  /controls/engines/current-engine/throttle  default=0
+   1  /controls/flight/rudder-trim  default=0.02
+   1  /controls/gear/gear-down-command  default=0
+   1  /controls/lighting/beacon  default=0
+   1  /controls/lighting/dome-white-norm  default=1
+   1  /controls/lighting/gearled  default=1
+   1  /controls/lighting/instruments-norm  default=0
+   1  /controls/lighting/landing-lights  default=0
+   1  /controls/lighting/nav-lights  default=0
+   1  /controls/lighting/radio-norm  default=0
+   1  /controls/lighting/strobe  default=0
+   1  /controls/lighting/taxi-light  default=0
+   1  /controls/panel/glass  default=0  via /sim/multiplay/generic/bool[1]
+   1  /controls/switches/dome-red  default=0
+   1  /controls/switches/dome-white  default=0
+   1  /controls/switches/magnetos  default=0
+   1  /controls/switches/master-alt  default=0
+   1  /controls/switches/master-avionics  default=0
+   1  /controls/switches/master-bat  default=0
+   1  /controls/switches/starter  default=0
+   1  /controls/visors/left/rod-position-deg  default=0
+   1  /controls/visors/left/visor-position-deg  default=0
+   1  /controls/visors/right/rod-position-deg  default=0
+   1  /controls/visors/right/visor-position-deg  default=0
+   1  /engines/active-engine/egt-norm
+   1  /engines/active-engine/indicated-oil-final-temperature-degf
+   1  /engines/active-engine/indicated-oil-pressure-psi
+   1  /engines/engine/egt-bug-norm
+   1  /environment/aircraft-effects/cabin-heat-set  default=0
+   1  /environment/rain-norm
+   1  /environment/temperature-degc
+   1  /fdm/jsbsim/fcs/steer-pos-deg
+   1  /fdm/jsbsim/fuel/tank  default=0
+   1  /fdm/jsbsim/gear/gear-spin-left
+   1  /fdm/jsbsim/gear/gear-spin-nose
+   1  /fdm/jsbsim/gear/gear-spin-right
+   1  /fdm/jsbsim/velocities/vias-kts
+   1  /gear/gear[1]/compression-norm
+   1  /gear/gear[1]/rollspeed-ms  via /engines/engine[7]/n1
+   1  /gear/gear[2]/compression-norm
+   1  /gear/gear[2]/rollspeed-ms  via /engines/engine[7]/n2
+   1  /gear/gear/rollspeed-ms  via /engines/engine[7]/rpm
+   1  /instrumentation/adf/flt-btn
+   1  /instrumentation/adf/frequencies/dial-1-khz  default=0
+   1  /instrumentation/adf/frequencies/dial-100-khz  default=0
+   1  /instrumentation/adf/frq-btn
+   1  /instrumentation/adf/indicated-bearing-deg
+   1  /instrumentation/adf/operable
+   1  /instrumentation/adf/set-btn
+   1  /instrumentation/adf/set-mode
+   1  /instrumentation/adf/volume-norm
+   1  /instrumentation/altimeter/setting-inhg
+   1  /instrumentation/attitude-indicator/indicated-pitch-deg
+   1  /instrumentation/clock/lc2/digit
+   1  /instrumentation/clock/lc2/digit[1]
+   1  /instrumentation/clock/lc2/digit[2]
+   1  /instrumentation/clock/lc2/digit[3]
+   1  /instrumentation/clock/lc2/mode-string
+   1  /instrumentation/clock/lc2/power
+   1  /instrumentation/comm[1]/channel-button
+   1  /instrumentation/comm[1]/channel-mode-selector  default=1
+   1  /instrumentation/comm[1]/frequencies/dial-khz  default=0
+   1  /instrumentation/comm[1]/frequencies/dial-mhz  default=0
+   1  /instrumentation/comm[1]/frq-swap-btn
+   1  /instrumentation/comm[1]/volume-knobmode
+   1  /instrumentation/comm[1]/volume-selected  default=0.7
+   1  /instrumentation/comm/channel-button
+   1  /instrumentation/comm/channel-mode-selector  default=1
+   1  /instrumentation/comm/frequencies/dial-khz  default=0
+   1  /instrumentation/comm/frequencies/dial-mhz  default=0
+   1  /instrumentation/comm/frq-swap-btn
+   1  /instrumentation/comm/volume-knobmode
+   1  /instrumentation/comm/volume-selected  default=0.7
+   1  /instrumentation/dme/in-range
+   1  /instrumentation/dme/power-btn
+   1  /instrumentation/dme/switch-position
+   1  /instrumentation/heading-indicator/align-deg
+   1  /instrumentation/heading-indicator/caged-flag
+   1  /instrumentation/hobbs-meter/digits0
+   1  /instrumentation/hobbs-meter/digits1
+   1  /instrumentation/hobbs-meter/digits2
+   1  /instrumentation/hobbs-meter/digits3
+   1  /instrumentation/hobbs-meter/digits4
+   1  /instrumentation/kma20/adf
+   1  /instrumentation/kma20/auto
+   1  /instrumentation/kma20/com1
+   1  /instrumentation/kma20/com2
+   1  /instrumentation/kma20/dme
+   1  /instrumentation/kma20/knob
+   1  /instrumentation/kma20/mkr
+   1  /instrumentation/kma20/nav1
+   1  /instrumentation/kma20/nav2
+   1  /instrumentation/low-voltage-led
+   1  /instrumentation/nav[1]/filtered-cdiNAV1-deflection
+   1  /instrumentation/nav[1]/filtered-gsNAV1-deflection
+   1  /instrumentation/nav[1]/frequencies/dial-khz  default=0
+   1  /instrumentation/nav[1]/frequencies/dial-mhz  default=0
+   1  /instrumentation/nav[1]/from-flag
+   1  /instrumentation/nav[1]/frq-swap-btn
+   1  /instrumentation/nav[1]/ident-audible  default=0
+   1  /instrumentation/nav[1]/in-range
+   1  /instrumentation/nav[1]/to-flag
+   1  /instrumentation/nav[1]/volume  default=0.7
+   1  /instrumentation/nav/filtered-cdiNAV0-deflection
+   1  /instrumentation/nav/filtered-gsNAV0-deflection
+   1  /instrumentation/nav/frequencies/dial-khz  default=0
+   1  /instrumentation/nav/frequencies/dial-mhz  default=0
+   1  /instrumentation/nav/from-flag
+   1  /instrumentation/nav/frq-swap-btn
+   1  /instrumentation/nav/ident-audible  default=0
+   1  /instrumentation/nav/in-range
+   1  /instrumentation/nav/to-flag
+   1  /instrumentation/nav/volume  default=0.7
+   1  /instrumentation/slip-skid-ball/indicated-slip-skid
+   1  /instrumentation/transponder/inputs/ident-btn
+   1  /instrumentation/transponder/inputs/knob-mode
+   1  /instrumentation/turn-indicator/indicated-turn-rate
+   1  /instrumentation/vertical-speed-indicator/indicated-speed-fpm-final
+   1  /sim/model/c172p/cockpit/carb-heat-animation
+   1  /sim/model/c172p/cockpit/primer-lever-animation
+   1  /sim/model/c172p/cockpit/yoke-elevator
+   1  /sim/model/c172p/fairing1  default=0
+   1  /sim/model/c172p/fairing2  default=0
+   1  /sim/model/c172p/fairing3  default=0
+   1  /sim/model/c172p/lighting/beacon/state
+   1  /sim/model/c172p/lighting/comm0-power
+   1  /sim/model/c172p/lighting/comm1-power
+   1  /sim/model/c172p/lighting/dme-power
+   1  /sim/model/c172p/lighting/landing  default=0  via /sim/multiplay/generic/int[5]
+   1  /sim/model/c172p/lighting/taxi  default=0  via /sim/multiplay/generic/int[4]
+   1  /sim/model/c172p/ruddertrim-visible  default=0
+   1  /sim/model/c172p/securing/cowl-plugs-addable
+   1  /sim/model/c172p/securing/tiedownL-addable
+   1  /sim/model/c172p/securing/tiedownR-addable
+   1  /sim/model/c172p/securing/tiedownT-addable
+   1  /sim/model/door-positions/baggageDoor/opened
+   1  /sim/model/door-positions/baggageDoor/position-norm
+   1  /sim/model/door-positions/oilDoor/position-norm  via /sim/multiplay/generic/float[18]
+   1  /sim/model/hide-yoke  default=0
+   1  /sim/model/hide-yoke-alpha
+   1  /sim/model/open-pfuel-cap  default=0
+   1  /sim/model/open-sfuel-cap  default=0
+   1  /sim/model/show-dip-stick  default=0
+   1  /surface-positions/left-aileron-pos-norm
+   1  /surface-positions/right-aileron-pos-norm
+   1  /systems/electrical/amps
+   1  /systems/electrical/outputs/turn-coordinator
+   1  /systems/static-selected-source-norm
+   1  /systems/vacuum/suction-inhg
+   1  /velocities/groundspeed-kt

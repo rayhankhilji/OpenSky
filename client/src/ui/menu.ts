@@ -1,4 +1,4 @@
-import { AIRCRAFT } from '../aircraft';
+import { AIRCRAFT, aircraftById } from '../aircraft';
 import { LIVERIES } from '../models/aircraftModels';
 import { CAMERA_LABELS, CAMERA_MODES, type CameraMode } from '../render/camera';
 import type { AircraftDef } from '../sim/types';
@@ -237,7 +237,10 @@ export class Menu {
     left.appendChild(liv);
     const paintLiveries = () => {
       liv.innerHTML = '';
-      for (const l of LIVERIES) {
+      const fgList = aircraftById(s.aircraft).fgLiveries;
+      if (fgList && !fgList.some((l) => l.id === s.livery)) s.livery = fgList[0].id;
+      if (!fgList && !LIVERIES.some((l) => l.id === s.livery)) s.livery = LIVERIES[0].id;
+      for (const l of fgList ?? LIVERIES) {
         const b = h('button', 'livery' + (s.livery === l.id ? ' active' : ''));
         const c = (x: number[]) => `rgb(${x.slice(0, 3).map((v) => Math.round(v * 255)).join(',')})`;
         const sw = h('i');

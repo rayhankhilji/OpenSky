@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>FlightGear c172p glTF test</title>
+    <style>
+      html, body, #c { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+      .cesium-widget, .cesium-widget canvas { width: 100%; height: 100%; display: block; }
+      .cesium-widget-credits { display: none; }
+      #info { position: absolute; left: 8px; top: 8px; color: #fff; font: 12px monospace; background: rgba(0,0,0,.5); padding: 4px 6px; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <div id="c"></div>
+    <div id="info">loading…</div>
+    <script type="module" src="/src/fgTest/main.ts"></script>
+  </body>
+</html>

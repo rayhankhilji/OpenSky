@@ -1,0 +1,362 @@
+{
+ "note": "Texture swaps. images: base texture file -> glTF image index in c172p.glb. Each livery maps base texture files to replacement files (relative to this JSON) plus property values the livery sets.",
+ "images": {
+  "fuselage.png": 0,
+  "interior.png": 1,
+  "panel_parts.png": 2,
+  "panel.png": 3,
+  "prop.png": 4,
+  "tail.png": 5,
+  "glass-alpha.png": 6,
+  "wing.png": 7,
+  "lights.png": 8,
+  "fuel-selector.png": 9,
+  "Interior/Panel/Instruments/garmin196/coque.png": 10,
+  "Interior/Panel/Instruments/AI/AI.png": 11,
+  "Interior/Panel/Instruments/tc/tc.png": 12,
+  "Interior/Panel/Instruments/magneto-switch/magneto-switch.png": 13,
+  "Interior/Panel/Flaps/flaps.png": 14,
+  "Interior/Panel/Instruments/hobbs/hobbs.png": 15,
+  "Interior/Panel/Instruments/mag-compass/mag-compass.png": 16,
+  "Interior/Panel/Instruments/mag-compass/compass-correction-card.png": 17,
+  "Interior/FE-ELT/fire-elt.png": 18,
+  "Interior/Panel/Instruments/clock/clock.png": 19,
+  "Interior/Panel/Instruments/digital-clock/clock-tex.png": 20,
+  "Interior/Panel/Instruments/digital-clock/clock-display.png": 21,
+  "Interior/Panel/Instruments/gear/gear.png": 22,
+  "Interior/Panel/Instruments/gear/breakers-switches.png": 23,
+  "Interior/Panel/Instruments/alt/alt.png": 24,
+  "Interior/Panel/Instruments/BatteryGauge/BatteryGauge.png": 25,
+  "Interior/Panel/Instruments/kap140/kap140.png": 26,
+  "Interior/Panel/Instruments/dme/dme.png": 27,
+  "Interior/Panel/Instruments/asi/asi.png": 28,
+  "Interior/Panel/Instruments/VSI/VSI.png": 29,
+  "Interior/Panel/Instruments/RPM/RPM.png": 30,
+  "Interior/Panel/Instruments/EGT/EGT.png": 31,
+  "Interior/Panel/Instruments/hi/hi.png": 32,
+  "Interior/Panel/Instruments/vor/vor.png": 33,
+  "Interior/Panel/Instruments/kr87-adf/adf.png": 34,
+  "Interior/Panel/Instruments/vac/vac.png": 35,
+  "Interior/Panel/Instruments/FuelOilAmps/fuel-oil.png": 36,
+  "Interior/Yoke/yoke.png": 37,
+  "Interior/Panel/Instruments/kx165/kx165.png": 38,
+  "Interior/Panel/Instruments/kma20/kma20.png": 39,
+  "Interior/Panel/Instruments/kr87-adf/kr87.png": 40,
+  "Interior/Panel/Instruments/kt76a/kt76a.png": 41,
+  "Interior/control-lock/control-lock.png": 42,
+  "Interior/Pedals/pedal.png": 43,
+  "Interior/Panel/Instruments/oat/oat.png": 44,
+  "Interior/Baggages/colors.png": 45
+ },
+ "materials": {
+  "fuselage.png": [
+   "exterior-parts",
+   "exterior-parts~2",
+   "mat_antenna",
+   "beacon_light",
+   "exterior-parts.002",
+   "exterior-parts.003",
+   "exterior-parts.003~2",
+   "jet-black",
+   "wheel_mat",
+   "prop_mat",
+   "jet-black~2",
+   "exterior-parts.001"
+  ],
+  "interior.png": [
+   "interiror_test",
+   "seat-mounts",
+   "seat-mounts.005",
+   "interiror_test~2",
+   "visors",
+   "interiror_test.001",
+   "baggDoor"
+  ],
+  "panel_parts.png": [
+   "glareshield",
+   "metals_plastic",
+   "metals_plastic~2"
+  ],
+  "panel.png": [
+   "mat_panels_rack_base",
+   "mat_panels_rack_base.002",
+   "mat_panels_rack_base.001"
+  ],
+  "prop.png": [
+   "FastProp"
+  ],
+  "tail.png": [
+   "external_mat_tail"
+  ],
+  "glass-alpha.png": [
+   "Material.Glass",
+   "Material.Glass~2"
+  ],
+  "wing.png": [
+   "courtesy",
+   "external_mat_wing",
+   "external_mat_wing~2"
+  ],
+  "lights.png": [
+   "DefaultWhite.004",
+   "transparent"
+  ],
+  "fuel-selector.png": [
+   "fuel-selector"
+  ],
+  "Interior/Panel/Instruments/garmin196/coque.png": [
+   "DefaultWhite.003"
+  ],
+  "Interior/Panel/Instruments/AI/AI.png": [
+   "needle",
+   "InstrumentBezel",
+   "pitch",
+   "face",
+   "knob"
+  ],
+  "Interior/Panel/Instruments/tc/tc.png": [
+   "DefaultWhite.004~2",
+   "Material",
+   "face~2",
+   "needle~2",
+   "face~3"
+  ],
+  "Interior/Panel/Instruments/magneto-switch/magneto-switch.png": [
+   "ac3dmat1"
+  ],
+  "Interior/Panel/Flaps/flaps.png": [
+   "ac3dmat1.001",
+   "Material.000"
+  ],
+  "Interior/Panel/Instruments/hobbs/hobbs.png": [
+   "DefaultWhite"
+  ],
+  "Interior/Panel/Instruments/mag-compass/mag-compass.png": [
+   "Material~2",
+   "Material~3"
+  ],
+  "Interior/Panel/Instruments/mag-compass/compass-correction-card.png": [
+   "deviation",
+   "correction-card"
+  ],
+  "Interior/FE-ELT/fire-elt.png": [
+   "ac3dmat1.001~2",
+   "ac3dmat1.006"
+  ],
+  "Interior/Panel/Instruments/clock/clock.png": [
+   "Material.001",
+   "face.001",
+   "DefaultWhite.000"
+  ],
+  "Interior/Panel/Instruments/digital-clock/clock-tex.png": [
+   "Material.002",
+   "DefaultWhite.002",
+   "RedKnob.001"
+  ],
+  "Interior/Panel/Instruments/digital-clock/clock-display.png": [
+   "glow.001"
+  ],
+  "Interior/Panel/Instruments/gear/gear.png": [
+   "knob~2",
+   "advise",
+   "Face",
+   "lit"
+  ],
+  "Interior/Panel/Instruments/gear/breakers-switches.png": [
+   "metals_plastic.002",
+   "metals_plastic.001"
+  ],
+  "Interior/Panel/Instruments/alt/alt.png": [
+   "Material~4",
+   "face~4",
+   "needle~3",
+   "knob~3"
+  ],
+  "Interior/Panel/Instruments/BatteryGauge/BatteryGauge.png": [
+   "Material.001~2",
+   "face.001~2",
+   "WhitePointer.001",
+   "needle.001"
+  ],
+  "Interior/Panel/Instruments/kap140/kap140.png": [
+   "Default",
+   "black",
+   "display-light",
+   "redish-light"
+  ],
+  "Interior/Panel/Instruments/dme/dme.png": [
+   "ac3dmat1.003",
+   "Material.001~3",
+   "ac3dmat1~2",
+   "ac3dmat1.004",
+   "ac3dmat1.005",
+   "ac3dmat1.005~2",
+   "ac3dmat1.001~3",
+   "ac3dmat1.001~4",
+   "ac3dmat1.002"
+  ],
+  "Interior/Panel/Instruments/asi/asi.png": [
+   "Material~5",
+   "face~5",
+   "needle~4"
+  ],
+  "Interior/Panel/Instruments/VSI/VSI.png": [
+   "Material~6",
+   "face~6",
+   "knob~4",
+   "needle~5"
+  ],
+  "Interior/Panel/Instruments/RPM/RPM.png": [
+   "Material~7",
+   "face~7",
+   "knob~5",
+   "needle~6"
+  ],
+  "Interior/Panel/Instruments/EGT/EGT.png": [
+   "Material~8",
+   "needle~7",
+   "ac3dmat3",
+   "knob~6",
+   "face~8",
+   "front"
+  ],
+  "Interior/Panel/Instruments/hi/hi.png": [
+   "Material.001~4",
+   "DefaultWhite.001",
+   "face~9",
+   "needle~8",
+   "knob~7"
+  ],
+  "Interior/Panel/Instruments/vor/vor.png": [
+   "Material.001~5",
+   "face~10",
+   "face~11",
+   "knob~8"
+  ],
+  "Interior/Panel/Instruments/kr87-adf/adf.png": [
+   "marker",
+   "Material~9",
+   "face~12",
+   "marker~2",
+   "needle~9",
+   "knob~9"
+  ],
+  "Interior/Panel/Instruments/vac/vac.png": [
+   "Material~10",
+   "face~13",
+   "material_needle"
+  ],
+  "Interior/Panel/Instruments/FuelOilAmps/fuel-oil.png": [
+   "Material~11",
+   "face~14",
+   "needle~10"
+  ],
+  "Interior/Yoke/yoke.png": [
+   "DefaultWhite~2",
+   "DefaultWhite~3"
+  ],
+  "Interior/Panel/Instruments/kx165/kx165.png": [
+   "Material~12",
+   "LED",
+   "Material.001~6",
+   "LED.001"
+  ],
+  "Interior/Panel/Instruments/kma20/kma20.png": [
+   "ac3dmat12",
+   "ac3dmat1.001~5",
+   "ac3dmat1~3",
+   "ac3dmat1.002~2"
+  ],
+  "Interior/Panel/Instruments/kr87-adf/kr87.png": [
+   "ac3dmat1~4",
+   "ac3dmat1.001~6"
+  ],
+  "Interior/Panel/Instruments/kt76a/kt76a.png": [
+   "Material~13",
+   "DefaultWhite.002~2"
+  ],
+  "Interior/control-lock/control-lock.png": [
+   "Material.001~7",
+   "Material.002~2"
+  ],
+  "Interior/Pedals/pedal.png": [
+   "Material~14",
+   "Material~15"
+  ],
+  "Interior/Panel/Instruments/oat/oat.png": [
+   "interior.000",
+   "illum.000",
+   "illum.001"
+  ],
+  "Interior/Baggages/colors.png": [
+   "DefaultWhite~4",
+   "DefaultWhite.001~2"
+  ]
+ },
+ "default": {
+  "id": "4X-CHV",
+  "name": "4X-CHV (HD livery, default)"
+ },
+ "liveries": [
+  {
+   "id": "N35799",
+   "name": "N35799 (HD livery)",
+   "textures": {
+    "fuselage.png": "N35799/fuselage.jpg",
+    "wing.png": "N35799/wing.jpg",
+    "tail.png": "N35799/tail.jpg",
+    "prop.png": "N35799/prop.png",
+    "interior.png": "N35799/interior.jpg",
+    "panel.png": "N35799/panel.jpg",
+    "panel_parts.png": "N35799/panel_parts.jpg"
+   },
+   "properties": {
+    "/sim/model/c172p/immat": 0,
+    "/sim/model/c172p/immat-on-panel": 0,
+    "/sim/model/c172p/fairing1": 1,
+    "/sim/model/c172p/fairing2": 1,
+    "/sim/model/c172p/fairing3": 1
+   }
+  },
+  {
+   "id": "D-EEQA",
+   "name": "D-EEQA",
+   "textures": {
+    "fuselage.png": "D-EEQA/fuselage.jpg",
+    "wing.png": "D-EEQA/wing.jpg",
+    "tail.png": "D-EEQA/tail.jpg",
+    "prop.png": "D-EEQA/prop.png",
+    "interior.png": "D-EEQA/interior.jpg",
+    "panel.png": "D-EEQA/panel.jpg",
+    "panel_parts.png": "D-EEQA/panel_parts.jpg"
+   },
+   "properties": {
+    "/sim/model/c172p/immat": 0,
+    "/sim/model/c172p/immat-on-panel": 0,
+    "/sim/model/c172p/fairing1": 0,
+    "/sim/model/c172p/fairing2": 1,
+    "/sim/model/c172p/fairing3": 1
+   }
+  },
+  {
+   "id": "OH-CTL",
+   "name": "OH-CTL (HD livery)",
+   "textures": {
+    "fuselage.png": "OH-CTL/fuselage.jpg",
+    "wing.png": "OH-CTL/wing.jpg",
+    "tail.png": "OH-CTL/tail.jpg",
+    "prop.png": "OH-CTL/prop.png",
+    "interior.png": "OH-CTL/interior.jpg",
+    "panel.png": "OH-CTL/panel.jpg",
+    "panel_parts.png": "OH-CTL/panel_parts.jpg"
+   },
+   "properties": {
+    "/sim/model/c172p/immat": 0,
+    "/sim/model/c172p/immat-on-panel": 0,
+    "/sim/model/c172p/fairing1": 0,
+    "/sim/model/c172p/fairing2": 0,
+    "/sim/model/c172p/fairing3": 0
+   }
+  }
+ ]
+}

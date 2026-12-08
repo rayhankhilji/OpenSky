@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import { loadAircraftModel, type BuiltModel } from '../models/aircraftModels';
+import { FgModel, type PropValue } from '../models/fgModel';
 import { toGltf } from '../models/gltf';
 import { qrot, type Quat, type V3 } from '../sim/math';
 import { toCart } from '../world/world';
@@ -44,6 +45,9 @@ function puffImage(): HTMLCanvasElement {
 
 const scratchM3 = new Cesium.Matrix3();
 
+/** Liveries shipped with the converted FlightGear C172P. */
+const FG_LIVERIES = new Set(['N35799', 'D-EEQA', 'OH-CTL']);
+
 export function modelMatrixFor(pos: V3, q: Quat, result = new Cesium.Matrix4()): Cesium.Matrix4 {
   const f = qrot(q, { x: 1, y: 0, z: 0 });
   const r = qrot(q, { x: 0, y: 1, z: 0 });
@@ -71,14 +75,72 @@ export class AircraftVisual {
     private scene: Cesium.Scene,
     readonly aircraftId: string,
     readonly liveryId: string,
-    private opts: { local: boolean; enginePositions: V3[]; tail: V3 },
+    private opts: {
+      local: boolean;
+      enginePositions: V3[];
+      tail: V3;
+      /** Converted FlightGear model: glb URL and its origin in the body frame relative to the sim position. */
+      fg?: { url: string; offset: V3 };
+    },
   ) {
     this.tailOffset = opts.tail;
     this.engineOffsets = opts.enginePositions;
     void this.load();
   }
 
+  /** The FlightGear model, when this aircraft uses one (exterior and 3D cockpit in one). */
+  fg: FgModel | null = null;
+  /** Live FlightGear property values (local aircraft); remote aircraft fall back to the visual state. */
+  propSource: { get(path: string): number | undefined } | null = null;
+  private lastTime = -1;
+  private fgState: VisualState | null = null;
+
+  private async loadFg(fg: { url: string }): Promise<void> {
+    try {
+      const livery = FG_LIVERIES.has(this.liveryId) ? this.liveryId : undefined;
+      const m = await FgModel.load(this.scene, {
+        url: fg.url,
+        livery,
+        modelOptions: { shadows: Cesium.ShadowMode.ENABLED, minimumPixelSize: this.opts.local ? 0 : 36, maximumScale: 4000 },
+      });
+      if (this.destroyed) {
+        m.destroy(this.scene);
+        return;
+      }
+      this.fg = m;
+      this.model = m.model;
+      m.model.show = !this.hidden;
+    } catch (e) {
+      console.error('Failed to load FlightGear model', e);
+    }
+  }
+
+  /** Property lookup for the FlightGear animations. */
+  private fgGet = (p: string): PropValue => {
+    const v = this.propSource?.get(p);
+    if (v !== undefined) return v;
+    const s = this.fgState;
+    if (!s) return undefined;
+    switch (p) {
+      case '/surface-positions/elevator-pos-norm': return -s.elevator;
+      case '/surface-positions/rudder-pos-norm': return -s.rudder;
+      case '/surface-positions/left-aileron-pos-norm':
+      case '/surface-positions/right-aileron-pos-norm': return s.aileron;
+      case '/surface-positions/flap-pos-norm': return s.flap;
+      case '/engines/active-engine/rpm': return s.rpm;
+      case '/gear/gear/compression-norm': return (s.gearCompression[0] ?? 0) / 0.3048;
+      case '/gear/gear[1]/compression-norm': return (s.gearCompression[1] ?? 0) / 0.3048;
+      case '/gear/gear[2]/compression-norm': return (s.gearCompression[2] ?? 0) / 0.3048;
+      case '/sim/model/c172p/cockpit/yoke-aileron': return s.aileron;
+      case '/sim/model/c172p/cockpit/yoke-elevator': return -s.elevator;
+      case '/sim/model/c172p/cockpit/pedals-rudder': return s.rudder;
+      case '/sim/current-view/internal': return this.cockpitView ? 1 : 0;
+      default: return undefined;
+    }
+  };
+
   private async load(): Promise<void> {
+    if (this.opts.fg) return this.loadFg(this.opts.fg);
     try {
       const built = await loadAircraftModel(this.aircraftId, this.liveryId);
       if (this.destroyed) return;
@@ -134,6 +196,20 @@ export class AircraftVisual {
 
   update(s: VisualState, timeSec: number): void {
     const model = this.model;
+    const dt = this.lastTime < 0 ? 0 : Math.max(0, Math.min(0.25, timeSec - this.lastTime));
+    this.lastTime = timeSec;
+    if (this.opts.fg) {
+      const o = qrot(s.q, this.opts.fg.offset);
+      modelMatrixFor({ x: s.pos.x + o.x, y: s.pos.y + o.y, z: s.pos.z + o.z }, s.q, this.matrix);
+      if (model && this.fg) {
+        model.modelMatrix = this.matrix;
+        model.show = !this.hidden;
+        this.fgState = s;
+        if (!this.hidden) this.fg.update(this.fgGet, dt, this.scene.camera.positionWC);
+      }
+      this.updateParticles(s);
+      return;
+    }
     modelMatrixFor(s.pos, s.q, this.matrix);
     if (model) {
       model.modelMatrix = this.matrix;
@@ -308,7 +384,9 @@ export class AircraftVisual {
 
   destroy(): void {
     this.destroyed = true;
-    if (this.model) this.scene.primitives.remove(this.model);
+    if (this.fg) this.fg.destroy(this.scene);
+    else if (this.model) this.scene.primitives.remove(this.model);
+    this.fg = null;
     if (this.smoke) this.scene.primitives.remove(this.smoke);
     for (const c of this.contrails) this.scene.primitives.remove(c);
     this.model = null;

@@ -126,7 +126,7 @@ export class PrimaryFlightDisplay {
     this.altTape(t, ap, altX, attY + 8 * u, altW, attH - 16 * u, cy, u);
     this.vsi(t, ap, vsX, attY + 24 * u, vsW, attH - 48 * u, u);
     this.headingTape(t, ap, attX + attW * 0.5 - 150 * u, h - hdgH - 4 * u, 300 * u, hdgH, u);
-    this.fma(t, ap, 0, 0, w, fmaH, u);
+    this.fma(t, def, ap, 0, 0, w, fmaH, u);
     // Mach below the speed tape (green, Airbus convention) when meaningful.
     if (t.mach >= 0.45) this.text(`.${Math.round(t.mach * 1000).toString().padStart(3, '0').slice(0, 3)}`, spdX + spdW * 0.5, h - 26 * u, 22 * u, AV.green, 'center');
     this.text(baroLabel(t), altX + altW * 0.5, h - 26 * u, 18 * u, AV.cyan, 'center');
@@ -150,7 +150,7 @@ export class PrimaryFlightDisplay {
     ctx.fillText(s, x, y);
   }
 
-  private fma(t: Telemetry, ap: AutopilotState, x: number, y: number, w: number, h: number, u: number): void {
+  private fma(t: Telemetry, def: AircraftDef, ap: AutopilotState, x: number, y: number, w: number, h: number, u: number): void {
     const ctx = this.ctx;
     ctx.fillStyle = AV.bg;
     ctx.fillRect(x, y, w, h);
@@ -184,8 +184,8 @@ export class PrimaryFlightDisplay {
     // Column 1: thrust.
     if (on && ap.spdMode) row(0, 0, 'SPEED', AV.green);
     else if (t.autothrottle) row(0, 0, 'SPEED', AV.green);
-    else if (t.throttle > 0.97) row(0, 0, 'MAN TOGA', AV.white, true);
-    else row(0, 0, 'MAN THR', AV.white, true);
+    else if (def.engine.type === 'jet' && t.throttle > 0.97) row(0, 0, 'MAN TOGA', AV.white, true);
+    else if (def.engine.type === 'jet') row(0, 0, 'MAN THR', AV.white, true);
     // Column 2: vertical.
     if (on && ap.vsMode) row(1, 0, `V/S ${fmtVs(ap.vs * 196.85)}`, AV.green);
     else if (on && ap.altMode) {
@@ -197,7 +197,7 @@ export class PrimaryFlightDisplay {
     if (on && ap.hdgMode) row(2, 0, 'HDG', AV.green);
     else if (on) row(2, 0, 'ROLL', AV.green);
     // Column 4: approach capability / law.
-    row(3, 0, t.fbwActive ? '' : 'DIRECT LAW', AV.amber);
+    if (def.fbw) row(3, 0, t.fbwActive ? '' : 'DIRECT LAW', AV.amber);
     // Column 5: engagement status.
     if (on) row(4, 0, 'AP1', AV.white);
     row(4, 1, t.autothrottle || (on && ap.spdMode) ? 'A/THR' : '', AV.white);

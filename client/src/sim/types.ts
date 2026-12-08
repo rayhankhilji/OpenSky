@@ -150,8 +150,13 @@ export interface AircraftDef {
   apMaxVs: number;
   /** When set, the aircraft flies on JSBSim with this model from public/jsbsim/data. */
   jsbsim?: string;
-  /** When set, the exterior and cockpit come from a converted FlightGear model in public/aircraft/<id>/. */
-  fgModel?: string;
+  /**
+   * When set, the exterior and cockpit come from a converted FlightGear model in public/aircraft/<id>/;
+   * origin is where the model's origin sits in the body frame relative to the flight model position.
+   */
+  fgModel?: { id: string; origin: V3 };
+  /** Liveries of the FlightGear model (texture sets); colours are only for the menu swatches. */
+  fgLiveries?: { id: string; name: string; base: number[]; primary: number[]; secondary: number[] }[];
 }
 
 export interface ControlInputs {
