@@ -1,8 +1,11 @@
 # OpenSky
 
 Free, open-source **multiplayer flight simulator that runs in the browser** over the whole planet:
-real terrain, satellite imagery, more than 9,500 airports with painted runways and lights, four
-aircraft with a full six-degree-of-freedom flight model, and live multiplayer with chat.
+real terrain, satellite imagery, 3D cities and roads from OpenStreetMap, more than 9,500 airports
+with painted runways and lights, four detailed aircraft with 3D cockpits and a full
+six-degree-of-freedom flight model, and live multiplayer with chat.
+
+Live: https://opensky.rayhankhilji.workers.dev (Cloudflare Workers free tier).
 
 No plug-ins and no install for players: open the page and fly.
 
@@ -25,7 +28,7 @@ No plug-ins and no install for players: open the page and fly.
   - Optional auto-coordinated rudder.
 - Autopilot: heading, altitude, vertical speed and speed modes, with an autothrottle.
 
-**Aircraft** (procedurally modelled, eight liveries each)
+**Aircraft** (procedurally modelled glTF with painted textures, 19k–43k triangles, eight liveries each)
 
 | | Type | Highlights |
 |---|---|---|
@@ -44,20 +47,37 @@ other players' aircraft.
   designators, touchdown-zone and aiming-point markings and centrelines. Lights include edge
   and approach lights and working PAPIs.
 - Time of day (or real local time), a sun-lit atmosphere, fog, cumulus clouds and visibility.
-- Optional 3D buildings and Google Photorealistic 3D cities (Cesium ion token required).
+- 3D buildings for every city on Earth, extruded from OpenStreetMap vector tiles (OpenFreeMap) with
+  real heights, roof shapes and facade textures; draped roads with street lights at night; trees;
+  airport taxiways and aprons. Built in Web Workers, streamed around the camera.
+- NASA Black Marble city lights at night, HDR tone mapping, shadows, ambient occlusion, bloom
+  and lens flare.
+- Optional Cesium OSM Buildings and Google Photorealistic 3D cities (Cesium ion token required).
 
-**Cockpit & UI**
+**Cockpits**
+- Full 3D cockpit for every aircraft (Three.js overlay), with live needles and glass displays:
+  - Trainer: six-pack, engine gauges, radio stack, yokes, throttle/mixture.
+  - Aerobat: g-meter with min/max needles, stick and bubble canopy.
+  - Airliner: two PFDs and NDs, E/WD, SD, FCU, MCDUs, side sticks and thrust levers.
+  - Fighter: conformal HUD, MFDs, standby instruments, side stick and throttle.
+- Sun shadows inside the cockpit, instrument backlighting at night.
+
+**Interface**
 - Glass primary flight display: speed and altitude tapes, attitude, heading, vertical speed,
   flight-mode annunciators and flight path vector.
 - Navigation display (2–160 NM) with nearby airports and traffic.
 - Warnings: stall, overspeed, pull-up, sink rate, gear, bank angle.
 - Procedural engine, wind, rolling, stall-horn and touchdown sounds.
-- Cameras: chase, cockpit, free orbit, tower and fly-by.
+- Ten camera views (keys 1–0): chase, cockpit, locked chase, free orbit, wingtip, tail, gear,
+  tower, fly-by and cinematic, with smooth transitions and camera shake.
+- Settings: graphics presets (Low/Medium/High/Ultra) plus every option individually,
+  controls, camera, sound and interface (units, panel visibility, size).
 - Inputs: keyboard, mouse yoke, and gamepads/joysticks/HOTAS.
 
 **Multiplayer**
-- One lightweight Node server relays positions. It sends 10 Hz updates for nearby players and
-  1 Hz for players further than 150 km.
+- Runs on a Cloudflare Durable Object (or the bundled Node server for self-hosting). Clients send
+  5 Hz when another pilot is within 30 km, 1 Hz when others are far, and every 3 s when alone;
+  the server relays each update immediately (throttled to ~1 Hz beyond 150 km).
 - Remote aircraft use buffered Hermite interpolation, so they move smoothly even over a
   bad connection.
 - The server provides chat, callsigns, a player list (Tab), and traffic on the nav display.
@@ -88,6 +108,26 @@ npm run build
 npm start
 ```
 
+#### Cloudflare (free plan)
+
+```bash
+npx wrangler login
+```
+
+```bash
+npm run deploy
+```
+
+This builds the client and deploys one Worker (`wrangler.jsonc`) with static assets and a
+SQLite-backed Durable Object (`worker/room.ts`) for multiplayer, using the WebSocket Hibernation
+API. Static assets are free and unlimited. A daily budget guard (`DAILY_MESSAGE_BUDGET`,
+`DAILY_CONNECTION_BUDGET` in `wrangler.jsonc`) keeps multiplayer at about 32k Durable Object
+requests a day, about a third of the free allowance; when it runs out, multiplayer rests until
+00:00 UTC and players keep flying solo. On the Free plan, going over a limit fails rather than
+bills. Local test: `npm run dev:cf`.
+
+#### Node
+
 `npm start` serves the built game **and** the multiplayer WebSocket from one port
 (`PORT`, default 8787): open http://localhost:8787. Health check: `GET /health`.
 
@@ -108,6 +148,7 @@ Copy `.env.example` to `.env` (all values are optional; they are read at build t
 | Variable | Purpose |
 |---|---|
 | `VITE_CESIUM_ION_TOKEN` | Free [Cesium ion](https://ion.cesium.com/tokens) token. Enables Cesium World Terrain, Bing aerial imagery, OSM 3D buildings and Google Photorealistic 3D Tiles. |
+| `VITE_ARCGIS_API_KEY` | Free [ArcGIS Location Platform](https://developers.arcgis.com/) key for Esri World Imagery (2M tiles/month free; keep pay-as-you-go off and it stops at the cap instead of billing). Esri's terms expect a key; without one the app falls back to the public tile endpoint. |
 | `VITE_MP_SERVER` | WebSocket URL of the multiplayer server if it is not on the same host as the page (e.g. `wss://mp.example.com/ws`). You can also use `?server=wss://…` in the page URL. |
 
 Server environment: `PORT` (default 8787), `HOST` (default 0.0.0.0).
@@ -117,7 +158,9 @@ Server environment: `PORT` (default 8787), `HOST` (default 0.0.0.0).
 OpenSky works out of the box with **no API keys**:
 - terrain from the AWS Open Data [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
   (Terrarium encoding, up to zoom 15);
-- imagery from Esri World Imagery.
+- imagery from Esri World Imagery (set `VITE_ARCGIS_API_KEY` for terms-compliant use);
+- buildings, roads and land cover from OpenStreetMap via [OpenFreeMap](https://openfreemap.org/) vector tiles;
+- night lights from NASA GIBS (VIIRS Black Marble).
 
 With a Cesium ion token it switches to Cesium World Terrain and Bing imagery, and it unlocks
 the 3D buildings and photorealistic cities options in the menu. Please respect each provider's
@@ -185,11 +228,11 @@ tested headlessly. `npm test` runs these checks:
 
 JSON over WebSocket at `/ws`.
 
-Client to server: `hello` (callsign, aircraft, livery), `s` (state at 10 Hz), `meta`, `chat`,
-`ping`.
+Client to server: `hello` (callsign, aircraft, livery), `s` (state, adaptive 0.3–5 Hz), `meta`,
+`chat`, `ping`.
 
 Server to client: `welcome`, `join`, `leave`, `meta`, `snap` (batched states), `chat`, `count`,
-`you`, `error`.
+`you`, `error` (with `code`: `quota`, `full` or `version`; quota errors carry `retryAt`).
 
 A state is 20 numbers:
 - ECEF position;
@@ -212,3 +255,7 @@ This downloads the latest OurAirports CSVs and rewrites `client/public/data/airp
 - Airport data: [OurAirports](https://ourairports.com/data/) (public domain).
 - Terrain: Mapzen/Tilezen terrain tiles on AWS Open Data (SRTM, GMTED, ETOPO1 and other sources).
 - Imagery: Esri World Imagery. Its attribution is shown in the app.
+- Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), served by
+  [OpenFreeMap](https://openfreemap.org/) (OpenMapTiles schema).
+- Night lights: NASA Earth Observatory / GIBS, VIIRS Black Marble.
+- [Three.js](https://threejs.org/) (MIT) for the 3D cockpits.
