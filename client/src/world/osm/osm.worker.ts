@@ -263,7 +263,7 @@ function coloursFor(style: number, cls: Cls, osm: RGB | null, r: () => number): 
 function defaultHeight(cls: Cls, area: number, r: () => number): number {
   switch (cls) {
     case Cls.Residential:
-      return area < 250 ? 5.5 + r() * 3 : area < 800 ? 9 + r() * 9 : 12 + r() * 10;
+      return area < 250 ? 5.5 + r() * 3 : area < 800 ? 7 + r() * 6 : 10 + r() * 9;
     case Cls.Commercial:
       return area < 300 ? 7 + r() * 5 : 9 + r() * 10;
     case Cls.Industrial:
@@ -338,7 +338,9 @@ async function prepare(x: number, y: number, opts: PrepareOptions): Promise<Prep
   // Buildings.
   const bl = vt.layers.building;
   if (opts.buildings && bl) {
-    const tol = (opts.lod > 0 ? 1.6 : 0.35) / mPerPx;
+    const tol = (opts.lod > 0 ? 2.5 : 0.35) / mPerPx;
+    // Far (LOD 1) tiles drop small low buildings, more so in dense areas.
+    const minArea = bl.length > 2500 ? 400 : bl.length > 1000 ? 200 : 100;
     for (let i = 0; i < bl.length; i++) {
       const f = bl.feature(i);
       const props = f.properties;
@@ -363,13 +365,6 @@ async function prepare(x: number, y: number, opts: PrepareOptions): Promise<Prep
         const seed = hash2(cx + x * EXTENT, cy + y * EXTENT);
         const r = rng(seed);
         const cls = classify(cx, cy);
-        const unknownHeight = !Number.isFinite(h) || h <= 0 || (h === 5 && minH === 0);
-        const height = unknownHeight ? defaultHeight(cls, area, r) : h;
-        if (opts.lod > 0 && area < 80 && height < 12) continue;
-        if (height - minH < 1) continue;
-        const style = styleFor(cls, height, area, r);
-        const { wall, roof, lit } = coloursFor(style, cls, parseColour(props.colour), r);
-
         // Border edges (from clipping at the tile edge) get no walls; the building continues in
         // the neighbouring tile. Such buildings take their reference height from a border point,
         // which both tiles share, so the two halves line up.
@@ -379,6 +374,20 @@ async function prepare(x: number, y: number, opts: PrepareOptions): Promise<Prep
           for (let a = 0; a < n; a++) flags[a] = onBorder(ring, 2 * a, 2 * ((a + 1) % n), EXTENT) ? 1 : 0;
           return flags;
         });
+        const unknownHeight = !Number.isFinite(h) || h <= 0 || (h === 5 && minH === 0);
+        // Thin untagged footprints (jet bridges, walls, covered walkways) stay low.
+        // (Border edges are excluded: a clipped piece may be only the protrusions of a big outline.)
+        let perim = 0;
+        for (let a = 0, b = outer.length - 2; a < outer.length; b = a, a += 2) {
+          if (!onBorder(outer, b, a, EXTENT)) perim += Math.hypot(outer[a] - outer[b], outer[a + 1] - outer[b + 1]);
+        }
+        const thin = (2 * areaPx) / Math.max(1e-6, perim) * mPerPx < 4.5;
+        const height = unknownHeight ? (thin ? (cls === Cls.Airport ? 5 : 3.5) : defaultHeight(cls, area, r)) : h;
+        if (opts.lod > 0 && area < minArea && height < 15) continue;
+        if (height - minH < 1) continue;
+        const style = styleFor(cls, height, area, r);
+        const { wall, roof, lit } = coloursFor(style, cls, parseColour(props.colour), r);
+
         let refX = cx, refY = cy;
         const bflags = border[0];
         for (let a = 0; a < bflags.length; a++) {

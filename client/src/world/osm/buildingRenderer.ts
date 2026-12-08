@@ -148,7 +148,7 @@ void main()
         float reflAmt = mix(0.35, 0.75, office) * mix(1.0, 0.4, u_night);
         vec3 interior = vec3(0.07, 0.075, 0.08) * (0.6 + 0.8 * t.rgb) * (0.5 + day * 0.5);
         glassCol = mix(interior, refl, clamp(reflAmt + fres * 0.35, 0.0, 1.0));
-        glassCol *= mix(0.85, 1.1, r);
+        glassCol *= mix(mix(0.82, 1.12, r), mix(0.96, 1.03, r), office);
         float glint = pow(max(dot(R, L), 0.0), 120.0) * sunVis;
         glassCol += sunCol * glint * 1.5;
 
@@ -206,6 +206,8 @@ export class CityMeshPrimitive {
   night = 0;
   /** Cast/receive shadows when the scene has shadows enabled. */
   shadows = true;
+  /** Tiles farther than this (m) do not cast shadows. */
+  shadowCastDistance = 1500;
 
   private tiles = new Map<string, TileEntry>();
   private uploads: UploadRequest[] = [];
@@ -364,9 +366,13 @@ export class CityMeshPrimitive {
 
     if (!frameState.passes.render || !this.tiles.size) return;
     const list = frameState.commandList;
+    const eye = frameState.camera.positionWC as Cesium.Cartesian3;
     for (const t of this.tiles.values()) {
       if (!t.command) continue;
-      t.command.castShadows = this.shadows;
+      // Only nearby tiles cast into the shadow map (it only covers a short distance anyway).
+      const bs = t.command.boundingVolume as Cesium.BoundingSphere;
+      const near = Cesium.Cartesian3.distance(eye, bs.center) - bs.radius < this.shadowCastDistance;
+      t.command.castShadows = this.shadows && near;
       t.command.receiveShadows = this.shadows;
       list.push(t.command);
     }

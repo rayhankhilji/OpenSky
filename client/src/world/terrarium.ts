@@ -136,6 +136,9 @@ export function createTerrarium(): Terrarium {
     const key = `${x}/${y}`;
     const p = phys.get(key);
     if (p && p !== 'loading') return Promise.resolve(p);
+    // Share downloads with the globe's own z15 tiles when it has them.
+    const rendered = cache.get(`${SAMPLE_ZOOM}/${x}/${y}`);
+    if (rendered) return rendered;
     const hit = sampleCache.get(key);
     if (hit) {
       sampleCache.delete(key);
