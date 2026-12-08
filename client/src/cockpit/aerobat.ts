@@ -159,10 +159,10 @@ class AerobatCockpit extends CockpitBase implements CockpitModel {
     const canopyGlass = glassMat(0xd8ecf5, 0.05);
     canopyGlass.side = DoubleSide;
     k.loft(canopyGlass, rows);
-    // Bows: front windscreen arch and a rear bow behind the head.
-    for (const idx of [1, 5]) {
+    // Bows: windscreen base frame and a rear bow behind the head.
+    for (const idx of [0, 5]) {
       const r = rows[idx].map((p) => [p[0] * 0.99, p[1] - 0.005, p[2]] as Vec3);
-      k.tube(M.frame, r, idx === 1 ? 0.018 : 0.022, 28, 8);
+      k.tube(M.frame, r, idx === 0 ? 0.018 : 0.022, 28, 8);
     }
     // Canopy handle and latch.
     k.rbox(redKnob, [0.02, 0.025, 0.08], 0.006, [-0.31, -0.25, -0.2]);

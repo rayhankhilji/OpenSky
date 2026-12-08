@@ -473,7 +473,7 @@ async function prepare(x: number, y: number, opts: PrepareOptions): Promise<Prep
       const f = tl.feature(i);
       const p = f.properties;
       const cls = String(p.class);
-      if (f.type !== 2 || !LIGHT_CLASSES.has(cls) || p.brunnel === 'tunnel') continue;
+      if (f.type !== 2 || !LIGHT_CLASSES.has(cls) || p.brunnel === 'tunnel' || Number(p.layer) < 0) continue;
       const w = (p.ramp ? 6 : ROAD_WIDTH[cls] ?? 8) / mPerPx;
       const spacing = (cls === 'motorway' || cls === 'trunk' ? 55 : 38) / mPerPx;
       for (const line of flatRings(f.loadGeometry(), false)) {
@@ -922,7 +922,7 @@ function getRaster(z: number, x: number, y: number): Promise<RasterData | null> 
         const p = f.properties;
         const cls = String(p.class);
         const st = ROAD_STYLE[cls];
-        if (!st || p.brunnel === 'tunnel') continue;
+        if (!st || p.brunnel === 'tunnel' || Number(p.layer) < 0) continue;
         if (cls === 'transit' && p.subclass === 'subway') continue;
         const ramp = !!p.ramp && (cls === 'motorway' || cls === 'trunk');
         data.roads.push({
@@ -1087,7 +1087,8 @@ async function raster(z: number, x: number, y: number, size: number, layers: Ras
   }
 
   if (!drew) return null;
-  return canvas.transferToImageBitmap();
+  // WebGL ignores UNPACK_FLIP_Y for ImageBitmaps; Cesium expects them pre-flipped.
+  return createImageBitmap(canvas, { imageOrientation: 'flipY' });
 }
 
 function offsetStroke(ctx: OffscreenCanvasRenderingContext2D, lines: Ring[], off: number, visible: (r: Ring) => boolean): void {

@@ -8,11 +8,11 @@ import { multiplayerUrl } from './config';
 import { Controls, type Action } from './input/controls';
 import { Multiplayer, type RemotePlayer } from './net/multiplayer';
 import { AircraftVisual, type VisualState } from './render/aircraftVisual';
-import { CameraController, CAMERA_LABELS } from './render/camera';
+import { CameraController, CAMERA_LABELS, CAMERA_MODES, type CameraMode } from './render/camera';
 import { FlightModel, type Telemetry } from './sim/flightModel';
 import { DEG, FT, KT, qfromBasis, RAD, v3, vadd, vcross, vdot, vscale, type V3 } from './sim/math';
 import { defaultAutopilot, type AircraftDef, type PhysEnv } from './sim/types';
-import { Hud } from './ui/hud';
+import { Hud, type Tool } from './ui/hud';
 import { Menu } from './ui/menu';
 import { NavDisplay, type Traffic } from './ui/navDisplay';
 import { PrimaryFlightDisplay } from './ui/pfd';
@@ -59,6 +59,8 @@ class Game {
   paused = false;
   spawning = false;
   showPlayers = false;
+  apPanel = false;
+  hudHidden = false;
   private lastFrame = performance.now();
   private hudTimer = 0;
   private pfdTimer = 0;
@@ -79,14 +81,17 @@ class Game {
     this.cockpit = new CockpitRenderer(scene);
     this.controls = new Controls(scene.canvas);
     this.controls.onAction = (a, shift) => this.onAction(a, shift);
+    this.controls.onViewKey = (i) => {
+      if (!this.menu.visible && this.flying) this.setCamera(CAMERA_MODES[i], true);
+    };
     this.hud = new Hud(this.ap);
     this.hud.onChatSend = (t) => this.net.chat(t);
     this.hud.onApChange = () => this.onApToggle(false);
+    this.hud.onTool = (t) => this.onTool(t);
+    this.hud.onCamera = (m) => this.setCamera(m, false);
     this.pfd = new PrimaryFlightDisplay($('pfd-holder'));
     this.nd = new NavDisplay($('nd-holder'));
     this.bindPointer(scene.canvas);
-    $('btn-menu').onclick = () => this.openMenu();
-    $('btn-help').onclick = () => $('help').classList.toggle('hidden');
     $('help-close').onclick = () => $('help').classList.add('hidden');
     $('crash-reset').onclick = () => this.respawn();
     $('crash-menu').onclick = () => this.openMenu();
@@ -102,7 +107,7 @@ class Game {
     this.net.onStatus = () => this.onNetStatus();
     this.net.onChat = (m) => this.hud.chat(m);
     this.net.onRenamed = (cs) => {
-      if (this.flying) this.hud.setInfo(cs, this.def.name, CAMERA_LABELS[this.camera.mode]);
+      if (this.flying) this.hud.setInfo(cs, this.def.name);
     };
     this.net.onJoin = (p) => this.addRemote(p);
     this.net.onLeave = (p) => this.removeRemote(p.info.id);
@@ -132,14 +137,40 @@ class Game {
   private applySettings(): void {
     const s = this.settings;
     this.world.weather = s.weather;
-    this.world.applyQuality(s.graphics.quality);
+    this.world.applyGraphics(s.graphics);
+    const g = s.graphics;
+    const q = g.preset === 'custom' ? (['low', 'medium', 'high', 'ultra'] as const)[g.terrainDetail - 1] : g.preset;
+    // Cesium OSM Buildings replaces the built-in OpenStreetMap buildings when enabled.
+    this.city?.setOptions({
+      buildings: g.buildings && !(this.world.hasIon && g.ionBuildings) && !g.photorealistic,
+      roads: g.roads && !g.photorealistic,
+      trees: g.trees && !g.photorealistic,
+      airportDetail: g.airportDetail && !g.photorealistic,
+      radiusKm: g.buildingRange,
+      quality: q,
+    });
     this.world.applyVisibility();
-    this.world.setShadows(s.graphics.shadows);
-    void this.world.setBuildings(s.graphics.buildings);
+    void this.world.setBuildings(s.graphics.ionBuildings);
     void this.world.setPhotorealistic(s.graphics.photorealistic);
-    this.audio.volume = s.volume;
-    this.controls.settings.invertPitch = s.invertPitch;
-    if (this.fm) this.fm.autoRudder = s.autoRudder;
+    this.audio.volume = s.audio.volume;
+    this.audio.muted = s.audio.muted;
+    const c = this.controls.settings;
+    c.invertPitch = s.controls.invertPitch;
+    c.keyboardRate = 2.2 * s.controls.keyboardSensitivity;
+    c.mouseSensitivity = s.controls.mouseSensitivity;
+    c.deadzone = s.controls.deadzone;
+    if (this.fm) this.fm.autoRudder = s.controls.autoRudder;
+    this.camera.options = {
+      fov: s.camera.fov,
+      cockpitFov: s.camera.cockpitFov,
+      shake: s.camera.shake,
+      smoothing: s.camera.smoothing,
+      transitions: s.camera.transitions,
+    };
+    this.hud.applyInterface(s.ui, this.apPanel);
+    if (!s.graphics.showFps) this.hud.setFps(null);
+    const range = new Cesium.DistanceDisplayCondition(0, s.camera.labelRangeKm * 1000);
+    for (const r of this.remotes.values()) r.label.distanceDisplayCondition = range;
     const ap = this.menu?.airport;
     if (s.realTime) this.world.setRealTime();
     else this.world.setTimeOfDay(s.timeOfDay, this.fm && this.env ? this.currentLatLon().lon : ap?.lon ?? 0);
@@ -166,6 +197,7 @@ class Game {
   }
 
   openMenu(): void {
+    this.menu.gamepadName = this.controls.gamepadName;
     this.menu.show(this.flying && !this.fm?.crashed);
     this.controls.enabled = false;
   }
@@ -255,7 +287,7 @@ class Game {
 
     // Build the aircraft.
     const fm = new FlightModel(def);
-    fm.autoRudder = this.settings.autoRudder;
+    fm.autoRudder = this.settings.controls.autoRudder;
     let alt: number;
     let pitch = 0;
     let speed = 0;
@@ -315,12 +347,14 @@ class Game {
         tail: { x: Math.min(...def.contacts.map((c) => c.pos.x)) - 0.5, y: 0, z: 0 },
       });
     }
-    this.camera.setMode(this.camera.mode === 'tower' || this.camera.mode === 'flyby' ? 'chase' : this.camera.mode);
+    const firstFlight = !this.flying;
+    const view = firstFlight ? this.settings.camera.defaultView : this.camera.mode === 'tower' || this.camera.mode === 'flyby' ? 'chase' : this.camera.mode;
+    this.setCamera(view, false);
     this.flying = true;
     this.paused = false;
     this.spawning = false;
     this.lastFrame = performance.now();
-    this.hud.setInfo(this.net.myCallsign || this.callsign(), def.name, CAMERA_LABELS[this.camera.mode]);
+    this.hud.setInfo(this.net.myCallsign || this.callsign(), def.name);
     const where = mode === 'runway' ? `Runway ${rwyEnd.ident}` : mode === 'approach' ? `10 NM final runway ${rwyEnd.ident}` : '5,000 ft';
     this.hud.toast(`${def.name} · ${this.menu.airport?.ident} · ${where}`, 4000);
     if (mode === 'runway') this.hud.toast('Throttle up with PgUp / + and rotate at ' + def.speeds.vr + ' kt', 6000);
@@ -373,16 +407,26 @@ class Game {
     const def = this.def;
     switch (a) {
       case 'camera': {
-        const m = this.camera.cycle(shift ? -1 : 1);
-        this.hud.toast(`Camera: ${CAMERA_LABELS[m]}`, 1200);
-        this.hud.setInfo(this.net.myCallsign || this.callsign(), def.name, CAMERA_LABELS[m]);
+        const i = CAMERA_MODES.indexOf(this.camera.mode);
+        this.setCamera(CAMERA_MODES[(i + (shift ? -1 : 1) + CAMERA_MODES.length) % CAMERA_MODES.length], true);
         break;
       }
-      case 'cockpit': {
-        this.camera.setMode(this.camera.mode === 'cockpit' ? 'chase' : 'cockpit');
-        this.hud.setInfo(this.net.myCallsign || this.callsign(), def.name, CAMERA_LABELS[this.camera.mode]);
+      case 'cockpit':
+        this.setCamera(this.camera.mode === 'cockpit' ? 'chase' : 'cockpit', true);
+        break;
+      case 'instruments': {
+        const u = this.settings.ui;
+        const on = !(u.pfd || u.nd);
+        u.pfd = on;
+        u.nd = on;
+        this.applySettings();
         break;
       }
+      case 'hideHud':
+        this.hudHidden = !this.hudHidden;
+        document.body.classList.toggle('hud-off', this.hudHidden);
+        if (this.hudHidden) this.hud.toast('Interface hidden · F1 to show', 1800);
+        break;
       case 'pause':
         this.paused = !this.paused;
         break;
@@ -390,6 +434,10 @@ class Game {
         this.respawn();
         break;
       case 'autopilot':
+        if (shift) {
+          this.toggleApPanel();
+          break;
+        }
         this.ap.engaged = !this.ap.engaged;
         this.onApToggle(true);
         break;
@@ -401,6 +449,7 @@ class Game {
         break;
       case 'players':
         this.showPlayers = !this.showPlayers;
+        this.hud.setToolState('players', this.showPlayers);
         break;
       case 'mouseYoke':
         this.hud.toast(this.controls.mouseYoke ? 'Mouse yoke ON - move the mouse to fly, right-drag to look' : 'Mouse yoke OFF', 2500);
@@ -442,10 +491,55 @@ class Game {
         }
         break;
       case 'sound':
-        this.audio.muted = !this.audio.muted;
+        this.settings.audio.muted = !this.settings.audio.muted;
+        this.audio.muted = this.settings.audio.muted;
         this.hud.toast(this.audio.muted ? 'Sound muted' : 'Sound on', 1000);
+        saveSettings(this.settings);
         break;
     }
+  }
+
+  private setCamera(m: CameraMode, announce: boolean): void {
+    this.camera.setMode(m);
+    this.hud.setCamera(m);
+    if (announce) this.hud.toast(`Camera: ${CAMERA_LABELS[m]}`, 1200);
+  }
+
+  private toggleApPanel(): void {
+    this.apPanel = !this.apPanel;
+    this.hud.applyInterface(this.settings.ui, this.apPanel);
+  }
+
+  private onTool(t: Tool): void {
+    const u = this.settings.ui;
+    switch (t) {
+      case 'camera':
+        this.hud.toggleCameraMenu();
+        return;
+      case 'pfd':
+        u.pfd = !u.pfd;
+        break;
+      case 'nd':
+        u.nd = !u.nd;
+        break;
+      case 'ap':
+        this.toggleApPanel();
+        return;
+      case 'players':
+        this.onAction('players', false);
+        return;
+      case 'chat':
+        u.chat = !u.chat;
+        if (u.chat) setTimeout(() => this.hud.focusChat(), 0);
+        break;
+      case 'help':
+        $('help').classList.toggle('hidden');
+        return;
+      case 'menu':
+        this.openMenu();
+        return;
+    }
+    this.applySettings();
   }
 
   private onApToggle(fromKey: boolean): void {
@@ -475,6 +569,7 @@ class Game {
     }
   }
   private apInitialised = false;
+  private night = false;
 
   // ------------------------------------------------------------------------------------------------
   // Main loop
@@ -487,13 +582,13 @@ class Game {
 
   private frame(): void {
     const now = performance.now();
-    this.city.update(this.world.scene.camera.positionWC, now);
+    this.city.update(this.world.scene.camera.positionWC, now, this.night);
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     this.fpsAcc.t += dt;
     this.fpsAcc.n++;
     if (this.fpsAcc.t > 1) {
-      this.hud.setFps(this.fpsAcc.n / this.fpsAcc.t);
+      this.hud.setFps(this.settings.graphics.showFps ? this.fpsAcc.n / this.fpsAcc.t : null);
       this.fpsAcc = { t: 0, n: 0 };
     }
 
@@ -549,21 +644,29 @@ class Game {
       smoke: this.controls.smoke && def.hasSmoke && !fm.crashed,
       altitude: tel.altitude,
     };
-    this.visual?.setCockpitView(this.camera.mode === 'cockpit');
+    const inCockpit = this.camera.activeShot === 'cockpit';
+    document.body.classList.toggle('view-cockpit', inCockpit);
+    this.visual?.setCockpitView(inCockpit);
     this.visual?.update(vs, now / 1000);
     this.cockpit?.setAircraft(def);
-    this.cockpit?.setActive(this.camera.mode === 'cockpit');
-    this.cockpit?.update({ pos: fm.pos, q: fm.q, tel, inputs: this.controls.inputs, ap: this.ap }, now / 1000);
+    this.cockpit?.setActive(inCockpit && !fm.crashed);
 
     // Camera.
     const groundH = tel.altitude - tel.agl - FlightModel.groundHeight(def);
-    this.camera.update(dt, { pos: fm.pos, q: fm.q, vel: fm.vel, eye: def.eye, chase: def.chase, groundHeight: vdot(env.groundPoint, env.up) }, env);
+    // Camera shake: rough ground roll, turbulence, stall buffet and high-g.
+    const turb = this.settings.weather.turbulence * Math.max(0, 1 - tel.agl / 1500);
+    const shake = Math.min(
+      1,
+      (tel.onGround ? Math.min(1, tel.groundSpeed / 70) * 0.45 : 0) + turb * 0.5 + (tel.stallWarning ? 0.45 : 0) + Math.max(0, Math.abs(tel.gLoad) - 2.5) * 0.08,
+    );
+    this.camera.update(dt, { pos: fm.pos, q: fm.q, vel: fm.vel, def, groundHeight: vdot(env.groundPoint, env.up), shake }, env);
     const camCarto = this.world.scene.camera.positionCartographic;
     this.camera.clampAboveGround(this.world.groundHeight(camCarto), camCarto.height, env.up);
 
     // World updates.
     const ll = this.currentLatLon();
     const night = this.sunElevation(env.up) < 6 || this.settings.weather.visibility < 5;
+    this.night = this.sunElevation(env.up) < -2;
     this.airports.update(ll.lat, ll.lon, now, night, this.world.scene.camera.positionWC);
     this.world.updateClouds(fm.pos, Math.min(groundH, this.groundElevation + 300));
 
@@ -584,6 +687,7 @@ class Game {
       smoke: vs.smoke,
     });
     const traffic = this.updateRemotes(now, ll);
+    if (inCockpit) this.cockpit?.update({ pos: fm.pos, q: fm.q, tel, inputs: this.controls.inputs, ap: this.ap, traffic, lat: ll.lat, lon: ll.lon }, now / 1000);
 
     // Instruments & HUD.
     this.pfdTimer += dt;
@@ -614,7 +718,7 @@ class Game {
       groundSpeed: tel.groundSpeed,
       stall: tel.stallWarning,
       gearWarning: this.hud.warnings.includes('~GEAR') || this.hud.warnings.includes('PULL UP'),
-      cockpit: this.camera.mode === 'cockpit',
+      cockpit: inCockpit,
       paused: this.paused || this.menu.visible,
     });
   }
@@ -665,7 +769,7 @@ class Game {
       pixelOffset: new Cesium.Cartesian2(0, -28),
       showBackground: true,
       backgroundColor: Cesium.Color.fromCssColorString('#0b1220').withAlpha(0.55),
-      distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 120000),
+      distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, this.settings.camera.labelRangeKm * 1000),
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
       show: false,
     });
@@ -721,7 +825,7 @@ class Game {
       );
       const upPos = toCart(vadd(s.pos, vscale(fromCart(Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(toCart(s.pos))), 4)));
       r.label.position = upPos;
-      r.label.show = true;
+      r.label.show = this.settings.camera.labels && !this.hudHidden;
       const lat = c.latitude * RAD, lon = c.longitude * RAD;
       // Heading from the body x axis projected on the local horizon.
       const enu = Cesium.Transforms.eastNorthUpToFixedFrame(toCart(s.pos));

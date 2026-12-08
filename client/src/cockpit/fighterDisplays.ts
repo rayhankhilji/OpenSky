@@ -45,14 +45,14 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: HudGeom, s: HudState):
   ctx.save();
   ctx.strokeStyle = HUD_GREEN;
   ctx.fillStyle = HUD_GREEN;
-  ctx.lineWidth = 2.2 * u;
+  ctx.lineWidth = 2.8 * u;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.shadowColor = 'rgba(93,255,138,0.75)';
   ctx.shadowBlur = 6 * u;
   ctx.globalAlpha = Math.max(0.2, Math.min(1, s.brightness));
   const text = (str: string, x: number, y: number, px: number, align: CanvasTextAlign = 'center') => {
-    ctx.font = `600 ${px * u}px ${MONO}`;
+    ctx.font = `700 ${px * u * 1.3}px ${MONO}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.fillText(str, x, y);
@@ -161,14 +161,15 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: HudGeom, s: HudState):
 
   // Airspeed (left) and altitude (right) boxes.
   const boxY = H * 0.42;
+  const SW = 92 * u, AW = 118 * u;
   const box = (x: number, w: number, str: string, align: CanvasTextAlign) => {
-    ctx.strokeRect(x, boxY - 13 * u, w, 26 * u);
+    ctx.strokeRect(x, boxY - 17 * u, w, 34 * u);
     text(str, align === 'right' ? x + w - 6 * u : x + 6 * u, boxY + 1 * u, 20, align);
   };
-  box(W * 0.06, 74 * u, String(Math.round(t.ias)), 'right');
+  box(W * 0.06, SW, String(Math.round(t.ias)), 'right');
   const altFt = t.altitude * 3.28084;
   const altStr = altFt >= 1000 ? `${Math.floor(altFt / 1000)},${String(Math.round(altFt % 1000 / 10) * 10 % 1000).padStart(3, '0')}` : String(Math.round(altFt / 10) * 10);
-  box(W * 0.94 - 92 * u, 92 * u, altStr, 'right');
+  box(W * 0.94 - AW, AW, altStr, 'right');
   // Speed & altitude scales (ticks either side of the boxes).
   ctx.save();
   ctx.beginPath();
@@ -178,15 +179,14 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: HudGeom, s: HudState):
     const y = boxY + (t.ias - k) * 1.6 * u;
     if (Math.abs(y - boxY) < 16 * u) continue;
     ctx.beginPath();
-    ctx.moveTo(W * 0.06 + 74 * u, y);
-    ctx.lineTo(W * 0.06 + (k % 50 === 0 ? 62 : 68) * u, y);
+    ctx.moveTo(W * 0.06 + SW, y);
+    ctx.lineTo(W * 0.06 + SW - (k % 50 === 0 ? 12 : 6) * u, y);
     ctx.stroke();
-    if (k % 50 === 0) text(String(k), W * 0.06 + 56 * u, y, 13, 'right');
   }
   for (let a = Math.floor((altFt - 500) / 100) * 100; a < altFt + 500; a += 100) {
     const y = boxY + (altFt - a) * 0.17 * u;
     if (Math.abs(y - boxY) < 16 * u) continue;
-    const x = W * 0.94 - 92 * u;
+    const x = W * 0.94 - AW;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x - (a % 500 === 0 ? 12 : 6) * u, y);

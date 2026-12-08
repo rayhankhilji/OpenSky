@@ -78,7 +78,7 @@ class FighterCockpit extends CockpitBase implements CockpitModel {
     k.extrude(M.glare, glare, 0.64, [-0.32, 0, 0], [0, 90, 0], 0, 4);
     // Coaming fill between glareshield and canopy sills.
     for (const s of [-1, 1]) {
-      k.box(M.glare, [0.12, 0.08, 0.75], [s * 0.37, -0.26, -0.88], [0, 0, s * 10]);
+      k.rbox(M.glare, [0.13, 0.06, 0.66], 0.015, [s * 0.375, -0.29, -0.93]);
     }
     // HUD housing on top of the glareshield and the combiner frame.
     k.rbox(M.greyDark, [0.24, 0.04, 0.2], 0.01, [0, -0.18, -0.72]);
@@ -245,7 +245,7 @@ class FighterCockpit extends CockpitBase implements CockpitModel {
 
     // ------------------------------------------------------------------ ejection seat
     // Reclined back; headrest just behind the pilot's head.
-    k.push([0, -0.38, 0.06], [-22, 0, 0]);
+    k.push([0, -0.4, 0.04], [22, 0, 0]);
     k.rbox(M.seatFrame, [0.42, 0.82, 0.12], 0.02, [0, 0, 0.12]);
     k.rbox(M.cushion, [0.34, 0.6, 0.06], 0.025, [0, -0.08, 0.04]);
     for (const s of [-1, 1]) k.rbox(M.seatFrame, [0.04, 0.9, 0.1], 0.01, [s * 0.2, 0.06, 0.08]);

@@ -219,17 +219,6 @@ export class World {
     this.setNightLights(g.nightLights);
   }
 
-  /** @deprecated transitional: use applyGraphics. */
-  applyQuality(q: Quality): void {
-    const t = { low: 1, medium: 2, high: 3, ultra: 4 }[q];
-    this.scene.globe.maximumScreenSpaceError = [3.5, 2.4, 1.8, 1.25][t - 1];
-    this.scene.globe.tileCacheSize = [300, 500, 800, 1200][t - 1];
-  }
-
-  /** @deprecated transitional: use applyGraphics. */
-  setShadows(on: boolean): void {
-    this.viewer.shadows = on;
-  }
 
   private lensFlare: Cesium.PostProcessStage | Cesium.PostProcessStageComposite | null = null;
   private cloudQuality: GraphicsSettings['clouds'] = 'high';
