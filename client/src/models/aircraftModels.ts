@@ -7,6 +7,9 @@
 // (for tests and environments without a canvas).
 
 import { buildAirliner } from './airliner';
+import { buildTrainer } from './trainer';
+import { buildAerobat } from './aerobat';
+import { buildFighter } from './fighter';
 import { buildGlb, type GlbImage } from './gltf';
 import { canPaint, fallbackAtlas, renderAtlas } from './paint';
 import { ModelBuilder, type BuiltModel, type Livery } from './parts';
@@ -29,10 +32,10 @@ export function liveryById(id: string): Livery {
 }
 
 const BUILDERS: Record<string, (B: ModelBuilder) => void> = {
-  trainer: buildAirliner,
-  aerobatic: buildAirliner,
+  trainer: buildTrainer,
+  aerobatic: buildAerobat,
   airliner: buildAirliner,
-  fighter: buildAirliner,
+  fighter: buildFighter,
 };
 
 function assemble(aircraftId: string, liveryId: string): ModelBuilder {
@@ -93,7 +96,8 @@ export function loadAircraftModel(aircraftId: string, liveryId: string): Promise
           fallbackAtlas(a, B.livery.base, images);
           continue;
         }
-        jobs.push(renderAtlas(B.charts, a, painter, images, detailCache, `${aircraftId}:${a}`));
+        // Detail maps (ORM + normal) are shared between liveries; matte military schemes get their own.
+        jobs.push(renderAtlas(B.charts, a, painter, images, detailCache, `${aircraftId}:${a}:${B.livery.scheme === 'military' ? 'matte' : 'gloss'}`));
       }
       await Promise.all(jobs);
       return finish(B, images, t0, true);

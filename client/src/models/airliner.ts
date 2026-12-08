@@ -369,8 +369,9 @@ export function buildAirliner(B: ModelBuilder): void {
     const az = p.z - r;
     const doors: Part[] = [];
     for (const s of [1, -1]) {
-      const y = 0.5 * s;
-      doors.push({ mesh: project(plate([v(p.x + 0.95, y, 1.95), v(p.x - 0.75, y, 1.95), v(p.x - 0.75, y + s * 0.06, 2.55), v(p.x + 0.95, y + s * 0.06, 2.55)], v(0, 1, 0), 0.03), () => misc), material: paint });
+      // Aft gear-well doors stay open beside the strut.
+      const y = 0.44 * s;
+      doors.push({ mesh: project(plate([v(p.x - 0.15, y, 1.92), v(p.x - 1.0, y, 1.92), v(p.x - 0.95, y + s * 0.04, 2.3), v(p.x - 0.2, y + s * 0.04, 2.3)], v(0, 1, 0), 0.025), () => misc), material: paint });
     }
     gearLeg(B, {
       index: 0, hinge: v(p.x, 0, 1.7), wheels: [v(p.x, -0.245, az), v(p.x, 0.245, az)], radius: r, width: 0.23,

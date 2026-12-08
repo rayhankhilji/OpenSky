@@ -702,3 +702,39 @@ export { box, ellipsoid, lathe, loft, project, tube, v, disc, plate };
 export function len(a: V3, b: V3): number {
   return vlen(vsub(a, b));
 }
+
+/** Streamlined strut (symmetric airfoil section) between two points. */
+export function strut(p0: V3, p1: V3, chord: number, t: number, chart?: ChartRef): Mesh {
+  const d = vnorm(vsub(p1, p0));
+  let aft = v(-1, 0, 0);
+  aft = vnorm(vsub(aft, vscale(d, vdot(aft, d))));
+  const up = vnorm(vcross(d, aft));
+  const mk = (p: V3): Section => ({ le: vsub(p, vscale(aft, chord * 0.35)), chord, t, aft, up });
+  return panel(mk(p0), mk(p1), { chordSeg: 6, capRoot: true, capTip: true, upper: chart, lower: chart });
+}
+
+/**
+ * Vertical tail from a section function of z (root at zRoot, tip at zTip, rudder from zRud to the tip
+ * minus a small fixed cap). Charts by side (finR for +y faces, finL for -y faces).
+ */
+export function verticalTail(
+  B: ModelBuilder,
+  finSec: (z: number) => Section,
+  o: { zRoot: number; zRud: number; zTip: number; rudC: number; material: Material; finR: ChartRef; finL: ChartRef; max: number; tip?: number; capFrac?: number; chordSeg?: number; rudderName?: string },
+): void {
+  const proj = (m: Mesh) => project(m, (_c, n) => (n.y >= 0 ? o.finR : o.finL));
+  const cs = o.chordSeg ?? 12;
+  const zCap = o.zTip + (o.zRud - o.zTip) * (o.capFrac ?? 0.03);
+  B.add(proj(panel(finSec(o.zRoot), finSec(zCap), { range: [0, o.rudC], chordSeg: cs })), o.material);
+  B.add(proj(panel(finSec(zCap), finSec(o.zTip), { range: [0, 1], chordSeg: cs })), o.material);
+  if (o.zRoot !== o.zRud) B.add(proj(panel(finSec(o.zRoot), finSec(o.zRud), { range: [o.rudC, 1], chordSeg: cs })), o.material);
+  if (o.tip) B.add(proj(roundTip(finSec(o.zTip), v(0, 0, -1), o.tip, {}, 3)), o.material);
+  const rm = proj(panel(finSec(o.zRud), finSec(zCap), { range: [o.rudC, 1], chordSeg: cs, capRoot: true, capTip: true }));
+  const ha = hingePoint(finSec(o.zRud), o.rudC), hb = hingePoint(finSec(zCap), o.rudC);
+  const hinge = vscale(vadd(ha, hb), 0.5);
+  let axis = vnorm(vsub(hb, ha));
+  if (axis.z > 0) axis = vscale(axis, -1);
+  const name = o.rudderName ?? 'rudder';
+  B.node({ name, translation: hinge, parts: [{ mesh: rm.translate(vscale(hinge, -1)), material: o.material }] });
+  B.art({ node: name, kind: 'rudder', hinge, axis, scale: o.max });
+}

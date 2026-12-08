@@ -31,6 +31,8 @@ interface ChartSpec {
   py: number;
   pw: number;
   ph: number;
+  /** Packed rotated by 90 degrees: chart v runs along atlas x, chart u along atlas y. */
+  rot?: boolean;
 }
 
 export interface AtlasSpec {
@@ -122,8 +124,9 @@ export class Charts {
         const s = this.list[c];
         const a = this.atlases.get(s.atlas)!;
         const u = m.uvs[i * 2], vv = m.uvs[i * 2 + 1];
-        const px = s.px + ((u - s.u0) / (s.u1 - s.u0)) * s.pw;
-        const py = s.py + ((vv - s.v0) / (s.v1 - s.v0)) * s.ph;
+        const fu = (u - s.u0) / (s.u1 - s.u0), fv = (vv - s.v0) / (s.v1 - s.v0);
+        const px = s.rot ? s.px + fv * s.pw : s.px + fu * s.pw;
+        const py = s.rot ? s.py + fu * s.ph : s.py + fv * s.ph;
         m.uvs[i * 2] = px / a.w;
         m.uvs[i * 2 + 1] = py / a.h;
       }
@@ -143,7 +146,12 @@ function pack(a: AtlasSpec): void {
   const H = a.h - top;
   const tryPack = (d: number, commit: boolean): boolean => {
     const items = free
-      .map((c) => ({ c, w: Math.ceil((c.u1 - c.u0) * d) + PAD * 2, h: Math.ceil((c.v1 - c.v0) * d) + PAD * 2 }))
+      .map((c) => {
+        // Tall charts are packed lying down so shelves stay low.
+        const cw = c.u1 - c.u0, ch = c.v1 - c.v0;
+        const rot = !c.stretch && ch > cw * 1.25;
+        return { c, rot, w: Math.ceil((rot ? ch : cw) * d) + PAD * 2, h: Math.ceil((rot ? cw : ch) * d) + PAD * 2 };
+      })
       .sort((p, q) => q.h - p.h);
     let x = 0, y = 0, rowH = 0;
     for (const it of items) {
@@ -159,6 +167,7 @@ function pack(a: AtlasSpec): void {
         it.c.py = top + y + PAD;
         it.c.pw = it.w - PAD * 2;
         it.c.ph = it.h - PAD * 2;
+        it.c.rot = it.rot;
       }
       x += it.w;
       rowH = Math.max(rowH, it.h);
@@ -195,19 +204,30 @@ export class PaintContext {
   sx = 1;
   sy = 1;
   current: ChartSpec | null = null;
+  private clipped = false;
 
   /** Select a chart: subsequent drawing on all canvases uses chart coordinates. */
   use(name: string): ChartSpec {
     const s = this.charts.get(name);
     this.current = s;
-    this.sx = s.pw / (s.u1 - s.u0);
-    this.sy = s.ph / (s.v1 - s.v0);
+    // Pixels per chart unit along u (sx) and v (sy).
+    this.sx = (s.rot ? s.ph : s.pw) / (s.u1 - s.u0);
+    this.sy = (s.rot ? s.pw : s.ph) / (s.v1 - s.v0);
+    // Clip to the chart's slot (plus padding) so artwork never bleeds into neighbouring charts.
     const set = (ctx: Ctx, div: number) => {
-      ctx.setTransform(this.sx / div, 0, 0, this.sy / div, (s.px - s.u0 * this.sx) / div, (s.py - s.v0 * this.sy) / div);
+      if (this.clipped) ctx.restore();
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.beginPath();
+      ctx.rect((s.px - PAD) / div, (s.py - PAD) / div, (s.pw + 2 * PAD) / div, (s.ph + 2 * PAD) / div);
+      ctx.clip();
+      if (s.rot) ctx.setTransform(0, this.sx / div, this.sy / div, 0, (s.px - s.v0 * this.sy) / div, (s.py - s.u0 * this.sx) / div);
+      else ctx.setTransform(this.sx / div, 0, 0, this.sy / div, (s.px - s.u0 * this.sx) / div, (s.py - s.v0 * this.sy) / div);
     };
     set(this.color, 1);
     set(this.orm, this.atlas.detailDiv);
     set(this.height, this.atlas.detailDiv);
+    this.clipped = true;
     return s;
   }
 
@@ -279,7 +299,7 @@ export class PaintContext {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const n = Math.floor(L / spacing);
     const r = 0.9 / Math.min(this.sx, this.sy) * this.atlas.detailDiv;
-    this.height.fillStyle = grey(0.62);
+    this.height.fillStyle = grey(0.575);
     for (let i = 0; i <= n; i++) {
       const t = n ? i / n : 0;
       this.height.beginPath();
@@ -351,11 +371,84 @@ function makeCanvas(w: number, h: number): OffscreenCanvas | HTMLCanvasElement {
   return c;
 }
 
+/**
+ * PNG encoding. The browser's own encoder (convertToBlob / toBlob) compresses hard and is slow for
+ * large atlases (seconds for 4096x1024 on modest machines), so prefer raw pixels + the native
+ * CompressionStream zlib deflater wrapped in PNG chunks; fall back to the canvas encoder.
+ */
 async function encode(c: OffscreenCanvas | HTMLCanvasElement): Promise<Uint8Array> {
+  if (typeof CompressionStream !== 'undefined') {
+    try {
+      return await encodeFast(c);
+    } catch {
+      // fall through to the canvas encoder
+    }
+  }
   let blob: Blob;
   if ('convertToBlob' in c) blob = await c.convertToBlob({ type: 'image/png' });
   else blob = await new Promise<Blob>((res, rej) => (c as HTMLCanvasElement).toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), 'image/png'));
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function encodeFast(c: OffscreenCanvas | HTMLCanvasElement): Promise<Uint8Array> {
+  const w = c.width, h = c.height;
+  const px = (c.getContext('2d') as Ctx).getImageData(0, 0, w, h).data;
+  // Opaque images are stored as RGB (colour type 2), others as RGBA (6). Filter type 0 per row.
+  let opaque = true;
+  for (let i = 3; i < px.length; i += 4) {
+    if (px[i] !== 255) {
+      opaque = false;
+      break;
+    }
+  }
+  const bpp = opaque ? 3 : 4;
+  const stride = w * bpp + 1;
+  const raw = new Uint8Array(h * stride);
+  if (opaque) {
+    for (let y = 0; y < h; y++) {
+      let o = y * stride + 1, i = y * w * 4;
+      for (let x = 0; x < w; x++, i += 4, o += 3) {
+        raw[o] = px[i];
+        raw[o + 1] = px[i + 1];
+        raw[o + 2] = px[i + 2];
+      }
+    }
+  } else {
+    for (let y = 0; y < h; y++) raw.set(px.subarray(y * w * 4, (y + 1) * w * 4), y * stride + 1);
+  }
+  const cs = new CompressionStream('deflate');
+  const writer = cs.writable.getWriter();
+  void writer.write(raw);
+  void writer.close();
+  const z = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  const ihdr = new Uint8Array(13);
+  const dv = new DataView(ihdr.buffer);
+  dv.setUint32(0, w);
+  dv.setUint32(4, h);
+  ihdr.set([8, opaque ? 2 : 6, 0, 0, 0], 8);
+  return pngFile([pngChunk('IHDR', ihdr), pngChunk('IDAT', z), pngChunk('IEND', new Uint8Array(0))]);
+}
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length);
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+
+function pngFile(chunks: Uint8Array[]): Uint8Array {
+  const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  const out = new Uint8Array(8 + chunks.reduce((s, c) => s + c.length, 0));
+  out.set(sig, 0);
+  let o = 8;
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.length;
+  }
+  return out;
 }
 
 /** Image keys for an atlas. */

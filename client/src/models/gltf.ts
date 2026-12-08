@@ -809,6 +809,50 @@ export interface GlbImage {
 /** Body frame (x fwd, y right, z down) -> glTF (X left, Y up, Z forward). */
 export const toGltf = (p: V3): [number, number, number] => [-p.y, -p.z, p.x];
 
+/**
+ * Per-vertex tangents (glTF convention: xyz along +u, w = handedness so that cross(N, T) * w points
+ * along image-up, i.e. decreasing v) from UV gradients, Gram-Schmidt orthogonalised.
+ */
+function tangents(pos: Float32Array, nor: Float32Array, uv: Float32Array, idx: number[]): Float32Array {
+  const n = pos.length / 3;
+  const t = new Float64Array(n * 3);
+  const b = new Float64Array(n * 3);
+  for (let k = 0; k < idx.length; k += 3) {
+    const i0 = idx[k], i1 = idx[k + 1], i2 = idx[k + 2];
+    const e1 = [pos[i1 * 3] - pos[i0 * 3], pos[i1 * 3 + 1] - pos[i0 * 3 + 1], pos[i1 * 3 + 2] - pos[i0 * 3 + 2]];
+    const e2 = [pos[i2 * 3] - pos[i0 * 3], pos[i2 * 3 + 1] - pos[i0 * 3 + 1], pos[i2 * 3 + 2] - pos[i0 * 3 + 2]];
+    const du1 = uv[i1 * 2] - uv[i0 * 2], dv1 = -(uv[i1 * 2 + 1] - uv[i0 * 2 + 1]);
+    const du2 = uv[i2 * 2] - uv[i0 * 2], dv2 = -(uv[i2 * 2 + 1] - uv[i0 * 2 + 1]);
+    const det = du1 * dv2 - du2 * dv1;
+    if (Math.abs(det) < 1e-20) continue;
+    const r = 1 / det;
+    for (const i of [i0, i1, i2]) {
+      for (let c = 0; c < 3; c++) {
+        t[i * 3 + c] += (e1[c] * dv2 - e2[c] * dv1) * r;
+        b[i * 3 + c] += (e2[c] * du1 - e1[c] * du2) * r;
+      }
+    }
+  }
+  const out = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const N = [nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]];
+    let T = [t[i * 3], t[i * 3 + 1], t[i * 3 + 2]];
+    const d = N[0] * T[0] + N[1] * T[1] + N[2] * T[2];
+    T = [T[0] - N[0] * d, T[1] - N[1] * d, T[2] - N[2] * d];
+    let l = Math.hypot(T[0], T[1], T[2]);
+    if (l < 1e-12) {
+      // Degenerate UVs: any vector perpendicular to the normal.
+      T = Math.abs(N[0]) < 0.9 ? [0, -N[2], N[1]] : [-N[2], 0, N[0]];
+      l = Math.hypot(T[0], T[1], T[2]) || 1;
+    }
+    T = [T[0] / l, T[1] / l, T[2] / l];
+    const C = [N[1] * T[2] - N[2] * T[1], N[2] * T[0] - N[0] * T[2], N[0] * T[1] - N[1] * T[0]];
+    const w = C[0] * b[i * 3] + C[1] * b[i * 3 + 1] + C[2] * b[i * 3 + 2] < 0 ? -1 : 1;
+    out.set([T[0], T[1], T[2], w], i * 4);
+  }
+  return out;
+}
+
 export function buildGlb(root: Node, images: Map<string, GlbImage> = new Map()): ArrayBuffer {
   const json: any = {
     asset: { version: '2.0', generator: 'OpenSky procedural modeller' },
@@ -929,6 +973,10 @@ export function buildGlb(root: Node, images: Map<string, GlbImage> = new Map()):
         const uv = new Float32Array(mesh.uvs);
         json.accessors.push({ bufferView: addView(uv, 34962), componentType: 5126, count: n, type: 'VEC2' });
         attributes.TEXCOORD_0 = json.accessors.length - 1;
+        if (mat.normalTexture) {
+          json.accessors.push({ bufferView: addView(tangents(pos, nor, uv, mesh.indices), 34962), componentType: 5126, count: n, type: 'VEC4' });
+          attributes.TANGENT = json.accessors.length - 1;
+        }
       }
       const idx = n > 65535 ? new Uint32Array(mesh.indices) : new Uint16Array(mesh.indices);
       json.accessors.push({
