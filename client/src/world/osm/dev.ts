@@ -18,3 +18,19 @@ world.scene.preUpdate.addEventListener(() => {
   if (n++ % 30 === 0) stats.textContent = JSON.stringify(city.stats(), null, 1);
 });
 Object.assign(window, { opensky: { world, city, flying: true }, Cesium });
+
+// Optional view from the URL: ?lon=&lat=&h=&hdg=&pitch=&hour=&quality=&shadows=1
+const q = new URLSearchParams(location.search);
+if (q.has('lon')) {
+  const lon = +q.get('lon')!, lat = +q.get('lat')!;
+  world.scene.camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(lon, lat, +(q.get('h') ?? 500)),
+    orientation: { heading: Cesium.Math.toRadians(+(q.get('hdg') ?? 0)), pitch: Cesium.Math.toRadians(+(q.get('pitch') ?? -20)), roll: 0 },
+  });
+  if (q.has('hour')) world.setTimeOfDay(+q.get('hour')!, lon);
+}
+if (q.has('quality')) city.setOptions({ quality: q.get('quality') as 'low' | 'medium' | 'high' | 'ultra' });
+if (q.get('shadows') === '1') {
+  world.viewer.shadows = true;
+  world.viewer.terrainShadows = Cesium.ShadowMode.RECEIVE_ONLY;
+}

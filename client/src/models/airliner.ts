@@ -6,6 +6,7 @@ import {
   airfoilPoint,
   cap,
   disc,
+  hermite,
   ellipsoid,
   lathe,
   loft,
@@ -31,23 +32,25 @@ import { bladeAntenna, DEG, gearLeg, liftingSurface, lights, sec, surfacePlate, 
 
 const XN = 17.0; // nose tip
 const XT = -20.6; // tail tip
-const XN0 = 10.4; // start of nose taper
+const XN0 = 10.2; // start of nose taper
 const XT0 = -8.4; // start of tail cone
+const XCAP = 15.55; // start of the rounded radome cap
 const W = 1.98, TOP = 2.04, BOT = 1.98;
 const VS = 2.0; // fuselage chart: v = loop angle * VS (metres at the nominal radius)
 
-const kq = (s: number, m: number) => Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, Math.max(0, s)), m)), 1 / m);
+// Nose profile lines before the radome cap (body z of crown and keel, half width, axis height).
+const noseCrown = hermite([[XN0, -TOP, 0], [12.4, -1.97, 0.07], [13.7, -1.79, 0.24], [14.75, -1.3, 0.62], [15.55, -0.82, 0.58], [17.0, -0.1, 0.45]]);
+const noseKeel = hermite([[XN0, BOT, 0], [12.6, 1.93, -0.06], [14.6, 1.66, -0.2], [17.0, 1.02, -0.32]]);
+const noseWidth = hermite([[XN0, W, 0], [12.6, 1.93, -0.07], [14.3, 1.72, -0.2], [15.55, 1.42, -0.3], [17.0, 0.95, -0.32]]);
+const noseAxis = hermite([[XN0, 0, 0], [13.0, 0.06, 0.04], [17.0, 0.45, 0.12]]);
 
 /** Fuselage cross-section at body station x. */
 export function airlinerFuselage(x: number): Station {
   if (x > XN0) {
-    const s = (x - XN0) / (XN - XN0);
-    const zTip = 0.42;
-    const w = W * kq(s, 2.2);
-    const zt = zTip + (-TOP - zTip) * kq(Math.pow(s, 1.08), 2.7);
-    const zb = zTip + (BOT - zTip) * kq(s, 2.25);
-    const zc = zTip * smoothstep(0.0, 1.0, s);
-    return { x, w, top: Math.max(0.002, zc - zt), bot: Math.max(0.002, zb - zc), z: zc, e: 2 };
+    const zc = noseAxis(x);
+    const cap = x > XCAP ? Math.sqrt(Math.max(0, 1 - Math.pow((x - XCAP) / (XN - XCAP), 2))) : 1;
+    const top = (zc - noseCrown(x)) * cap, bot = (noseKeel(x) - zc) * cap, w = noseWidth(x) * cap;
+    return { x, w: Math.max(0.002, w), top: Math.max(0.002, top), bot: Math.max(0.002, bot), z: zc, e: 2 };
   }
   if (x < XT0) {
     const s = (XT0 - x) / (XT0 - XT);
@@ -64,13 +67,16 @@ export function airlinerFuselage(x: number): Station {
 const F = {
   xt(x: number, t: number): [number, number] {
     let tt = t;
-    while (tt < Math.PI / 2 - 1e-9) tt += Math.PI * 2;
-    while (tt > Math.PI * 2.5 + 1e-9) tt -= Math.PI * 2;
+    while (tt < Math.PI / 2 - 1e-6) tt += Math.PI * 2;
+    while (tt > Math.PI * 2.5 + 1e-6) tt -= Math.PI * 2;
     return [XN - x, (tt - Math.PI / 2) * VS];
   },
   /** Point at height z on one side (+1 right, -1 left). */
   xz(x: number, z: number, side: number): [number, number] {
-    return F.xt(x, sectionT(airlinerFuselage(x), z, side));
+    let t = sectionT(airlinerFuselage(x), z, side);
+    // Right side lives in [3PI/2, 5PI/2] (the seam is at the bottom).
+    if (side > 0 && t <= Math.PI / 2 + 1e-6) t += Math.PI * 2;
+    return F.xt(x, t);
   },
   /** Point at angle phi from the top centre line (+ = right). */
   xp(x: number, phi: number): [number, number] {
@@ -96,7 +102,8 @@ export function buildAirliner(B: ModelBuilder): void {
   // Fuselage
   // ----------------------------------------------------------------------------------------------
   const xs = [
-    ...samples(XN, XN0, 34, 'start'),
+    ...samples(XN, XCAP, 12, 'start'),
+    ...samples(XCAP - 0.25, XN0, 16, 'none'),
     8.0, 5.0, 2.0, -1.0, -4.0, -6.5,
     ...samples(XT0, XT, 26, 'none'),
   ].filter((x, i, a) => i === 0 || Math.abs(x - a[i - 1]) > 1e-6);
@@ -157,12 +164,12 @@ export function buildAirliner(B: ModelBuilder): void {
   const canoe = (y: number, side: number): Mesh => {
     const s = wsec(y);
     const lower = (x: number) => airfoilPoint(s, x, -1);
-    const x0 = 0.5, x1 = 1.32;
+    const x0 = 0.52, x1 = 1.2;
     const st: Station[] = samples(x0, x1, 14, 'both').map((cx) => {
       const f = (cx - x0) / (x1 - x0);
       const base = cx <= 1 ? lower(cx) : vadd(lower(1), v(-(cx - 1) * s.chord, 0, 0));
-      const depth = 0.62 * Math.pow(Math.sin(Math.PI * Math.min(1, f * 1.05)), 0.7) * (1 - 0.35 * f) + 0.02;
-      const w = 0.2 * Math.pow(Math.sin(Math.PI * Math.min(1, f * 1.03)), 0.6) + 0.015;
+      const depth = 0.5 * Math.pow(Math.sin(Math.PI * Math.min(1, f * 1.05)), 0.7) * (1 - 0.35 * f) + 0.02;
+      const w = 0.17 * Math.pow(Math.sin(Math.PI * Math.min(1, f * 1.03)), 0.6) + 0.015;
       return { x: base.x, y: y * side, w, top: 0.08, bot: depth, z: base.z, e: 2.2 };
     });
     return loft(st, { seg: 16 });
@@ -285,7 +292,7 @@ export function buildAirliner(B: ModelBuilder): void {
     // Bypass nozzle trailing edge, duct, core cowl, core nozzle and plug.
     B.add(lathe([[2.55, 0.875], 'corner', [2.55, 0.875], [2.6, 0.83], [3.4, 0.86]], L0), M.darkMetal);
     B.add(disc(v(3.35, ey, ez), 0.86, 0.6, 48, v(-1, 0, 0), false), M.black);
-    B.add(lathe([[3.4, 0.6], [2.9, 0.635], [2.4, 0.62], [1.95, 0.55], [1.5, 0.45]], L0), M.titanium);
+    B.add(lathe([[3.4, 0.6], [2.9, 0.635], [2.4, 0.62], [1.95, 0.55], [1.5, 0.45]], L0), M.engineGrey);
     B.add(lathe([[1.5, 0.45], 'corner', [1.5, 0.45], [1.47, 0.41], [1.75, 0.38]], L0), M.burnt);
     B.add(disc(v(1.72, ey, ez), 0.39, 0.0, 32, v(-1, 0, 0), false), M.black);
     B.add(lathe([[1.72, 0.33], [1.4, 0.3], [1.05, 0.22], [0.8, 0.12], [0.62, 0.0]], { ...L0, seg: 32 }), M.burnt);
@@ -315,7 +322,8 @@ export function buildAirliner(B: ModelBuilder): void {
   const finMesh = (z0: number, z1: number, range: [number, number]) => panel(finSec(z0), finSec(z1), { range, chordSeg: 14 });
   const finProj = (m: Mesh) => project(m, (_c, n) => (n.y >= 0 ? finR : finL));
   const rudderC = 0.69;
-  B.add(finProj(finMesh(-1.3, -7.75, [0, rudderC])), paint);
+  B.add(finProj(finMesh(-1.3, -7.6, [0, rudderC])), paint);
+  B.add(finProj(finMesh(-7.6, -7.75, [0, 1])), paint);
   B.add(finProj(roundTip(finSec(-7.75), v(0, 0, -1), 0.12, {}, 3)), paint);
   {
     const rm = finProj(panel(finSec(-2.1), finSec(-7.6), { range: [rudderC, 1], chordSeg: 10, capRoot: true, capTip: true }));
@@ -329,7 +337,7 @@ export function buildAirliner(B: ModelBuilder): void {
     B.add(finProj(panel(finSec(-1.3), finSec(-2.1), { range: [rudderC, 1], chordSeg: 10 })), paint);
   }
   // Dorsal fillet.
-  B.add(finProj(panel({ le: v(-9.6, 0, -1.92), chord: 2.6, t: 0.16, up: v(0, 1, 0), aft: v(-1, 0, 0) }, { le: v(-11.95, 0, -2.42), chord: 0.5, t: 0.4, up: v(0, 1, 0), aft: v(-1, 0, 0) }, { chordSeg: 8 })), paint);
+  B.add(finProj(panel({ le: v(-9.3, 0, -1.95), chord: 3.4, t: 0.09, up: v(0, 1, 0), aft: v(-1, 0, 0) }, { le: v(-12.35, 0, -2.5), chord: 0.9, t: 0.3, up: v(0, 1, 0), aft: v(-1, 0, 0) }, { chordSeg: 8 })), paint);
 
   // Horizontal stabiliser with elevators.
   const stabUp = B.charts.chart('main', 'stab_up', (p) => [-p.x, Math.abs(p.y)]);
@@ -502,7 +510,7 @@ const roundRectPts = (cx: number, cz: number, w: number, h: number, r: number, n
 
 const WIN_Z = -0.42;
 const DOORS = [
-  { x: 13.35, w: 0.82, kind: 'pax' },
+  { x: 11.65, w: 0.82, kind: 'pax' },
   { x: -12.05, w: 0.82, kind: 'pax' },
   { x: -0.35, w: 0.52, kind: 'exit' },
   { x: -1.25, w: 0.52, kind: 'exit' },
@@ -532,10 +540,11 @@ export function paintFuselage(P: PaintContext, l: Parameters<typeof paintMain>[1
 
   if (l.scheme === 'cheatline') {
     both((side) => {
-      const zt = (x: number) => (x > 13 ? -0.7 + (x - 13) * 0.18 : x < -10 ? -0.7 - (-10 - x) * 0.04 : -0.7);
-      const zb = (x: number) => (x > 13 ? -0.1 + (x - 13) * 0.18 : x < -10 ? -0.1 - (-10 - x) * 0.06 : -0.1);
-      fill((c) => bandPath(c, 15.7, -16.5, zt, zb, side), css(pri));
-      fill((c) => bandPath(c, 15.6, -16.2, (x) => zb(x) + 0.08, (x) => zb(x) + 0.2, side), css(sec2));
+      const d = (x: number) => Math.max(0, x - 11.0);
+      const zt = (x: number) => (x < -10 ? -0.7 - (-10 - x) * 0.04 : -0.7 + d(x) * 0.2);
+      const zb = (x: number) => (x < -10 ? -0.1 - (-10 - x) * 0.06 : -0.1 - d(x) * 0.03);
+      fill((c) => bandPath(c, 11.0 + 0.6 / 0.23, -16.5, zt, zb, side), css(pri));
+      fill((c) => bandPath(c, 11.0 + 0.12 / 0.05, -16.2, (x) => zb(x) + 0.08, (x) => zb(x) + 0.2 - d(x) * 0.05, side), css(sec2));
     });
   } else if (l.scheme === 'swoosh' || l.scheme === 'band') {
     both((side) => {
@@ -595,9 +604,9 @@ export function paintFuselage(P: PaintContext, l: Parameters<typeof paintMain>[1
   // Passenger windows.
   const winCol = '#11161c';
   const sealCol = mix(bodyCol, [0.35, 0.37, 0.4, 1], 0.6);
-  const skip = (x: number) => DOORS.some((d) => Math.abs(x - d.x) < d.w / 2 + 0.25) || (x > 13.0) || (x < -11.4);
+  const skip = (x: number) => DOORS.some((d) => Math.abs(x - d.x) < d.w / 2 + 0.25) || x > 11.2 || x < -11.4;
   both((side) => {
-    for (let x = 12.0; x > -11.5; x -= 0.533) {
+    for (let x = 10.95; x > -11.5; x -= 0.533) {
       if (skip(x)) continue;
       const pts = roundRectPts(x, WIN_Z, 0.235, 0.33, 0.1);
       fill((c) => sidePath(c, roundRectPts(x, WIN_Z, 0.3, 0.4, 0.13), side), css(sealCol));
@@ -631,7 +640,7 @@ export function paintFuselage(P: PaintContext, l: Parameters<typeof paintMain>[1
       }
     }
     // Static ports and small placards near the nose.
-    fill((c) => sidePath(c, roundRectPts(13.9, -0.15, 0.16, 0.16, 0.08), side), 'rgba(70,70,75,0.55)');
+    fill((c) => sidePath(c, roundRectPts(12.9, -0.15, 0.16, 0.16, 0.08), side), 'rgba(70,70,75,0.55)');
   });
 
   // Cockpit windows.
@@ -639,10 +648,10 @@ export function paintFuselage(P: PaintContext, l: Parameters<typeof paintMain>[1
   const frameCol = css(mix(bodyCol, [0.15, 0.15, 0.17, 1], 0.12));
   // Front panes in (x, phi) and side windows in (x, z).
   const front: Pt[] = [
-    [15.32, 0.05],
-    [15.36, 0.6],
-    [15.98, 0.66],
-    [16.08, 0.05],
+    [14.1, 0.045],
+    [14.08, 0.6],
+    [14.55, 0.7],
+    [14.8, 0.045],
   ];
   for (const s of [1, -1]) {
     const pts = front.map(([x, ph]) => F.xp(x, ph * s));
@@ -654,14 +663,13 @@ export function paintFuselage(P: PaintContext, l: Parameters<typeof paintMain>[1
   }
   both((side) => {
     // Window 2 (sliding) and window 3 (rear), outlines in side view.
-    const w2: Pt[] = [[15.2, -1.42], [14.58, -1.5], [14.55, -1.02], [15.32, -0.98]];
-    const w3: Pt[] = [[14.46, -1.5], [13.95, -1.53], [14.02, -1.12], [14.43, -1.03]];
-    // Side pane of the windscreen (between the front pane corner post and window 2).
-    const w1: Pt[] = [[15.85, -1.05], [15.34, -0.98], [15.28, -1.4], [15.72, -1.3]];
+    const w1: Pt[] = [[14.5, -1.1], [14.06, -1.03], [14.0, -1.5], [14.3, -1.47]];
+    const w2: Pt[] = [[13.92, -1.52], [13.3, -1.56], [13.28, -1.02], [13.95, -1.03]];
+    const w3: Pt[] = [[13.2, -1.56], [12.8, -1.55], [12.84, -1.08], [13.18, -1.02]];
     for (const w of [w1, w2, w3]) fill((c) => sidePath(c, w, side, true, 0.05), glass, { rough: 0.04, metal: 0 }, 0.3);
     void frameCol;
     // Wipers.
-    P.stroke((c) => sidePath(c, [[15.98, -0.98], [15.72, -1.08]], side, false, 0.05), 'rgba(20,20,20,0.9)', 0.025);
+    P.stroke((c) => sidePath(c, [[14.7, -1.12], [14.45, -1.2]], side, false, 0.05), 'rgba(20,20,20,0.9)', 0.025);
   });
 
   // Titles and registration.
@@ -671,21 +679,6 @@ export function paintFuselage(P: PaintContext, l: Parameters<typeof paintMain>[1
     else fusText(P, 'OPENSKY AIR TRANSPORT', 6.0, -1.15, side, 0.32, titleCol, { weight: '700' });
     const reg = `OS-L${l.reg}`;
     fusText(P, reg, -13.6, -0.62, side, 0.4, dark ? css(sec2) : 'rgba(35,38,45,0.95)', { weight: '700' });
-    // Small flag-like emblem behind the cockpit.
-    const e = F.xz(13.0, -1.3, side);
-    const r = 0.13;
-    P.fill((c) => {
-      c.save();
-      c.translate(e[0], e[1]);
-      c.rect(-r * 1.4, -r, r * 2.8, r * 2);
-      c.restore();
-    }, css(pri), null, null);
-    P.fill((c) => {
-      c.save();
-      c.translate(e[0], e[1]);
-      c.rect(-r * 1.4, -r * 0.25, r * 2.8, r * 0.5);
-      c.restore();
-    }, css(sec2), null, null);
   });
   // Underside: wheel well doors and antenna patches.
   for (const side of [1, -1]) {
@@ -750,7 +743,7 @@ export function paintMain(
   }
   // Spar and rib lines, spoiler/flap outlines.
   for (const f of [0.15, 0.6]) P.panelLine(chordLine(f, 1.95, g.TIP), 1.2);
-  for (let y = 3; y < g.TIP; y += 1.15) P.panelLine([chordPt(y, 0.15), chordPt(y, 0.6)], 0.6);
+  for (let y = 3; y < g.TIP; y += 2.3) P.panelLine([chordPt(y, 0.15), chordPt(y, 0.6)], 0.3);
   for (const [y0, y1] of g.spoilerY) P.panelLine([chordPt(y0, 0.57), chordPt(y1, 0.57), chordPt(y1, g.flapC), chordPt(y0, g.flapC)], 1.5);
   // Fuel caps.
   for (const y of [6.2, 13.8]) {
@@ -763,7 +756,7 @@ export function paintMain(
   P.use('wing_lo');
   P.fillChart(css(mix(wingGrey, [0.7, 0.71, 0.73, 1], 0.4)), { rough: 0.5, metal: 0.1 });
   for (const f of [0.15, 0.6]) P.panelLine(chordLine(f, 1.95, g.TIP), 1);
-  for (let y = 2.5; y < g.TIP; y += 0.9) P.panelLine([chordPt(y, 0.17), chordPt(y, 0.58)], 0.4);
+  for (let y = 2.5; y < g.TIP; y += 1.8) P.panelLine([chordPt(y, 0.17), chordPt(y, 0.58)], 0.3);
   // Access panels.
   for (let y = 3.2; y < 15; y += 2.1) {
     const a = chordPt(y, 0.3), b = chordPt(y + 0.6, 0.42);
@@ -788,17 +781,16 @@ export function paintMain(
     const X = (x: number) => sign * x;
     P.fillChart(css(mil ? base : pri));
     if (!mil) {
-      // Stylised sky emblem: large disc with sweeping horizon arcs.
-      const cx = X(-15.3), cz = -4.6;
-      P.fill((c) => c.arc(cx, cz, 1.75, 0, Math.PI * 2), css(sec2, l.scheme === 'sweep' ? 0.0 : 1));
-      for (let i = 0; i < 3; i++) {
-        P.fill((c) => {
-          c.save();
-          c.translate(cx, cz);
-          c.beginPath();
-          c.ellipse(0, 0.45 + i * 0.55, 2.6, 0.32 - i * 0.05, sign * -0.18, 0, Math.PI * 2);
-          c.restore();
-        }, css(i === 1 ? base : pri));
+      // Sweeping bands from the lower leading edge up to the top of the rudder, and a sun disc.
+      const band = (dx: number, w: number, col: string) =>
+        P.stroke((c) => {
+          c.moveTo(X(-11.2 - dx), -1.2 + dx * 0.4);
+          c.quadraticCurveTo(X(-15.0 - dx), -2.4 + dx * 0.2, X(-19.2 - dx * 0.4), -7.9 + dx * 0.9);
+        }, col, w);
+      if (l.scheme !== 'sweep') {
+        band(0, 1.25, css(sec2));
+        band(1.05, 0.32, css(base));
+        P.fill((c) => c.arc(X(-15.6), -6.0, 0.62, 0, Math.PI * 2), css(base));
       }
       if (l.scheme === 'sweep') {
         const c = P.color;
@@ -847,5 +839,5 @@ export function paintMain(
   P.use('pylon');
   P.fillChart(css(mil ? base : mix(wingGrey, base, 0.5)), { rough: 0.45, metal: 0.1 });
   P.use('misc');
-  P.fillChart(css(mil ? base : [0.85, 0.86, 0.87, 1]), { rough: 0.45 });
+  P.fillChart(css(base), { rough: 0.45 });
 }

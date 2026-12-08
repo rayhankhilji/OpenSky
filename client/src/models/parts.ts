@@ -126,6 +126,7 @@ export function materials(l: Livery) {
     chrome: mat('chrome', [0.96, 0.96, 0.97, 1], { metallic: 1, roughness: 0.07 }),
     darkMetal: mat('darkMetal', [0.2, 0.2, 0.21, 1], { metallic: 0.85, roughness: 0.48 }),
     burnt: mat('burnt', [0.32, 0.28, 0.25, 1], { metallic: 0.85, roughness: 0.55 }),
+    engineGrey: mat('engineGrey', [0.42, 0.43, 0.45, 1], { metallic: 0.6, roughness: 0.5 }),
     titanium: mat('titanium', [0.55, 0.56, 0.58, 1], { metallic: 1, roughness: 0.35 }),
     tyre: mat('tyre', [0.035, 0.035, 0.037, 1], { metallic: 0, roughness: 0.86 }),
     hub: mat('hub', [0.72, 0.73, 0.75, 1], { metallic: 0.7, roughness: 0.32 }),

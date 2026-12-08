@@ -22,6 +22,20 @@ export const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** Cubic Hermite curve through [x, y, slope] knots (any order); clamped outside the knot range. */
+export function hermite(knots: [number, number, number][]): (x: number) => number {
+  const k = [...knots].sort((a, b) => a[0] - b[0]);
+  return (x: number) => {
+    if (x <= k[0][0]) return k[0][1] + (x - k[0][0]) * 0;
+    if (x >= k[k.length - 1][0]) return k[k.length - 1][1];
+    let i = 0;
+    while (x > k[i + 1][0]) i++;
+    const [x0, y0, m0] = k[i], [x1, y1, m1] = k[i + 1];
+    const h = x1 - x0, t = (x - x0) / h, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * m1;
+  };
+}
+
 export interface Material {
   name: string;
   color: RGBA;
