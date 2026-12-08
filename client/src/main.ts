@@ -52,6 +52,7 @@ class Game {
   fm: FlightModel | JsbFlightModel | null = null;
   private jsbCache = new Map<string, Promise<JsbFlightModel>>();
   private fgProps: FgPropertySource | null = null;
+  private litModels = new WeakSet<Cesium.Model>();
   visual: AircraftVisual | null = null;
   cockpit: CockpitRenderer | null = null;
   env: PhysEnv | null = null;
@@ -689,6 +690,11 @@ class Game {
     this.visual?.setCockpitView(inCockpit);
     this.fgProps?.update(dt);
     this.visual?.update(vs, now / 1000);
+    const vm = this.visual?.model;
+    if (vm && !this.litModels.has(vm)) {
+      this.litModels.add(vm);
+      this.world.configureModelLighting(vm);
+    }
     // FlightGear models carry their own 3D cockpit; the generic one is only for the others.
     this.cockpit?.setAircraft(def);
     this.cockpit?.setActive(inCockpit && !fm.crashed && !def.fgModel);

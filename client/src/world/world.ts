@@ -2,6 +2,7 @@ import * as Cesium from 'cesium';
 import { ARCGIS_KEY, ION_TOKEN } from '../config';
 import { DEG, KT, RAD, v3, vadd, vscale, type V3 } from '../sim/math';
 import type { PhysEnv } from '../sim/types';
+import { configureAtmosphere, configureModelLighting, createWaterMaterial, fogDensity, sunColour, sunElevation, updateWaterMaterial } from './look';
 import { createTerrarium, type Terrarium } from './terrarium';
 
 export interface WeatherSettings {
@@ -57,6 +58,16 @@ export class World {
   private cloudCentre: Cesium.Cartesian3 | null = null;
   private cloudSettings = { cover: -1, base: 0 };
   private lastGround: { point: V3; normal: V3; at: V3 } | null = null;
+  /** Last ground height the physics saw (fallback that is never a 0 m placeholder). */
+  private lastGroundHeight: number | null = null;
+  private waterOn = false;
+  private waterMaterial: Cesium.Material | null = null;
+  private sunLight = new Cesium.SunLight({ intensity: 2.2 });
+  private skyTint = new Cesium.Color();
+  private horizonTint = new Cesium.Color();
+  private sunTint = new Cesium.Color();
+  /** Sun elevation (deg) at the camera, updated every frame. */
+  sunElevationDeg = 45;
   private gust: V3 = v3();
   weather: WeatherSettings = { windDir: 270, windSpeed: 0, turbulence: 0, clouds: 0.3, cloudBase: 4000, visibility: 60 };
 
@@ -107,15 +118,13 @@ export class World {
     globe.enableLighting = true;
     globe.depthTestAgainstTerrain = true;
     globe.showGroundAtmosphere = true;
-    globe.dynamicAtmosphereLighting = true;
-    globe.dynamicAtmosphereLightingFromSun = true;
     globe.tileCacheSize = 400;
     globe.preloadAncestors = true;
-    globe.atmosphereLightIntensity = 12;
-    scene.fog.enabled = true;
+    globe.showWaterEffect = false; // see setWater
+    scene.light = this.sunLight;
+    configureAtmosphere(scene);
     scene.fog.density = 1.2e-4;
-    scene.fog.screenSpaceErrorFactor = 3;
-    if (scene.skyAtmosphere) scene.skyAtmosphere.show = true;
+    scene.preRender.addEventListener(() => this.updateLook());
     if (scene.sun) scene.sun.show = true;
     if (scene.moon) scene.moon.show = true;
     scene.postProcessStages.fxaa.enabled = true;
@@ -124,14 +133,7 @@ export class World {
     scene.camera.frustum.near = 0.1;
     (scene as unknown as { logarithmicDepthBuffer: boolean }).logarithmicDepthBuffer = true;
     this.viewer.clock.multiplier = 1;
-    // Satellite imagery is shot in haze; a touch more contrast and less gamma reads as real light.
-    const base = this.viewer.imageryLayers.get(0);
-    if (base) {
-      base.contrast = 1.08;
-      base.gamma = 1.05;
-      base.saturation = 1.05;
-      base.nightAlpha = 0.35;
-    }
+    this.gradeImagery();
     globe.lightingFadeOutDistance = 6.5e6;
     globe.nightFadeInDistance = 9e6;
   }
@@ -160,12 +162,26 @@ export class World {
     const on = g.shadows !== 'off';
     this.viewer.shadows = on;
     if (on) {
+      // Cascaded sun shadows. A short maximum distance keeps the near cascades dense enough for
+      // crisp aircraft shadows at chase distances (10-40 m); the biases avoid acne on the
+      // flattened runways without visibly detaching the shadow from the wheels.
       const sm = scene.shadowMap;
-      sm.softShadows = g.shadows === 'high';
-      sm.size = g.shadows === 'high' ? 4096 : 2048;
-      sm.maximumDistance = g.shadows === 'high' ? 2500 : 700;
-      sm.darkness = 0.35;
+      const high = g.shadows === 'high';
+      sm.softShadows = high;
+      sm.size = high ? 4096 : 2048;
+      sm.maximumDistance = high ? 1500 : 600;
+      sm.darkness = 0.42;
       sm.fadingEnabled = true;
+      sm.normalOffset = true;
+      const bias = sm as unknown as { _primitiveBias?: { normalOffsetScale: number; depthBias: number }; _terrainBias?: { normalOffsetScale: number; depthBias: number } };
+      if (bias._primitiveBias) {
+        bias._primitiveBias.normalOffsetScale = 0.05;
+        bias._primitiveBias.depthBias = 1.5e-5;
+      }
+      if (bias._terrainBias) {
+        bias._terrainBias.normalOffsetScale = 0.3;
+        bias._terrainBias.depthBias = 6e-5;
+      }
     }
     this.viewer.terrainShadows = on ? Cesium.ShadowMode.RECEIVE_ONLY : Cesium.ShadowMode.DISABLED;
 
@@ -175,6 +191,9 @@ export class World {
       stages.tonemapper = Cesium.Tonemapper.PBR_NEUTRAL;
       stages.exposure = 1.0;
     }
+    this.hdrOn = g.hdr;
+    this.gradeImagery();
+    this.setWater(g.water);
 
     const ao = stages.ambientOcclusion;
     ao.enabled = g.ambientOcclusion;
@@ -221,6 +240,74 @@ export class World {
 
 
   private lensFlare: Cesium.PostProcessStage | Cesium.PostProcessStageComposite | null = null;
+  private hdrOn = true;
+
+  /**
+   * Esri World Imagery is shot through haze and looks grey and flat once tone mapped; restore
+   * contrast and saturation and pull the gamma down a little so greens and water read as real.
+   */
+  private gradeImagery(): void {
+    const base = this.viewer?.imageryLayers.get(0);
+    if (!base || this.hasIon) return;
+    base.brightness = this.hdrOn ? 1.0 : 1.02;
+    base.contrast = this.hdrOn ? 1.16 : 1.1;
+    base.saturation = this.hdrOn ? 1.22 : 1.12;
+    base.gamma = this.hdrOn ? 1.06 : 1.0;
+    base.hue = 0;
+    base.nightAlpha = 0.35;
+  }
+
+  /** Animated reflective water (masks from OpenFreeMap water polygons). */
+  private setWater(on: boolean): void {
+    // ion terrain carries its own water mask.
+    if (this.terrarium) this.terrarium.water.enabled = on;
+    const globe = this.scene.globe;
+    // With our own terrain the water is shaded entirely by the water material (Cesium's built-in
+    // ocean shader would add a second, cyan-tinted highlight layer and 8 more texture reads).
+    globe.showWaterEffect = on && !this.terrarium;
+    if (on && this.terrarium && !this.waterMaterial) this.waterMaterial = createWaterMaterial();
+    globe.material = on && this.terrarium ? this.waterMaterial! : (undefined as unknown as Cesium.Material);
+    this.waterOn = on;
+  }
+
+  /** Per-frame lighting: sun colour, fog from visibility, water uniforms. */
+  private updateLook(): void {
+    const scene = this.scene;
+    const cam = scene.camera;
+    const time = this.viewer.clock.currentTime;
+    const elev = sunElevation(time, cam.positionWC);
+    this.sunElevationDeg = elev;
+    sunColour(elev, this.sunTint);
+    // Golden hour: warm, slightly dimmer key light low in the sky.
+    this.sunLight.color = Cesium.Color.clone(this.sunTint, this.sunLight.color);
+    this.sunLight.intensity = 2.2 * (0.55 + 0.45 * Math.min(1, Math.max(0, (elev + 2) / 20)));
+    // Night lights only once the sun is really down: Cesium's day/night blend starts at the
+    // terminator, which washed the whole landscape grey-peach at sunset.
+    if (this.nightLayer) this.nightLayer.alpha = Math.min(1, Math.max(0, (-1 - elev) / 7));
+    const h = cam.positionCartographic.height;
+    if (Number.isFinite(h)) scene.fog.density = fogDensity(scene.fog, this.weather.visibility, h);
+    if (this.waterOn && this.waterMaterial) {
+      // Sky reflected by the water: blue by day, warm near sunset, dark at night.
+      const day = Math.min(1, Math.max(0, (elev + 4) / 14));
+      const warm = 1 - Math.min(1, Math.max(0, (elev - 2) / 18));
+      const sky = this.skyTint;
+      sky.red = (0.08 + 0.08 * warm) * day;
+      sky.green = (0.18 + 0.02 * warm) * day;
+      sky.blue = (0.42 - 0.12 * warm) * day;
+      sky.alpha = 1;
+      const hz = this.horizonTint;
+      hz.red = (0.3 + 0.55 * warm) * day;
+      hz.green = (0.42 + 0.12 * warm) * day;
+      hz.blue = (0.58 - 0.3 * warm) * day;
+      hz.alpha = 1;
+      updateWaterMaterial(this.waterMaterial, cam.positionWC, performance.now() / 1000, sky, hz, this.sunTint);
+    }
+  }
+
+  /** Image-based lighting and shadows for a glTF aircraft model (call once the model is created). */
+  configureModelLighting(model: Cesium.Model): void {
+    configureModelLighting(model);
+  }
   private cloudQuality: GraphicsSettings['clouds'] = 'high';
   private nightLayer: Cesium.ImageryLayer | null = null;
 
@@ -295,10 +382,9 @@ export class World {
   }
 
   applyVisibility(): void {
-    // Visibility in km -> exponential fog density.
-    const vis = Math.max(1, this.weather.visibility) * 1000;
-    this.scene.fog.density = Math.min(2.5e-3, 3.0 / vis);
-    this.scene.fog.minimumBrightness = 0.08;
+    // Fog density follows weather.visibility every frame (see updateLook); refresh it now.
+    const h = this.scene.camera.positionCartographic.height;
+    this.scene.fog.density = fogDensity(this.scene.fog, this.weather.visibility, Number.isFinite(h) ? h : 1000);
   }
 
   /** Local frame and ground plane for the physics at the given world position. */
@@ -326,7 +412,10 @@ export class World {
       groundNormal = this.lastGround.normal;
       groundValid = true;
     } else {
-      const p = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, 0);
+      // No detailed ground yet: use the rendered globe or the last known ground height, never a
+      // 0 m placeholder (that would yank the aircraft to sea level).
+      const h = this.scene.globe.getHeight(carto) ?? this.lastGroundHeight ?? carto.height - 1000;
+      const p = Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, h);
       groundPoint = fromCart(p);
       groundNormal = up;
       groundValid = false;
@@ -381,6 +470,11 @@ export class World {
     return this.scene.globe.getHeight(carto);
   }
 
+  private physHeight(carto: Cesium.Cartographic): number | undefined {
+    if (this.terrarium && !this.photorealActive) return this.terrarium.heightAt(carto.longitude * RAD, carto.latitude * RAD);
+    return this.groundHeight(carto);
+  }
+
   /** True once full-detail physics terrain is available at a point (always true with ion terrain). */
   detailedGroundReady(lon: number, lat: number): boolean {
     return !this.terrarium || this.terrarium.heightAt(lon, lat) !== undefined;
@@ -394,10 +488,13 @@ export class World {
     const c0 = new Cesium.Cartographic(carto.longitude, carto.latitude);
     const cE = new Cesium.Cartographic(carto.longitude + dLon, carto.latitude);
     const cN = new Cesium.Cartographic(carto.longitude, carto.latitude + dLat);
-    const h0 = this.groundHeight(c0);
+    // Physics only uses full-detail (and runway-flattened) heights, never the globe's current
+    // level of detail, so the ground under a parked aircraft cannot change as tiles refine.
+    const h0 = this.physHeight(c0);
     if (h0 === undefined) return null;
-    const hE = this.groundHeight(cE) ?? h0;
-    const hN = this.groundHeight(cN) ?? h0;
+    this.lastGroundHeight = h0;
+    const hE = this.physHeight(cE) ?? h0;
+    const hN = this.physHeight(cN) ?? h0;
     const p0 = Cesium.Cartesian3.fromRadians(c0.longitude, c0.latitude, h0);
     const pE = Cesium.Cartesian3.fromRadians(cE.longitude, cE.latitude, hE);
     const pN = Cesium.Cartesian3.fromRadians(cN.longitude, cN.latitude, hN);

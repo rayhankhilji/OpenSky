@@ -1,5 +1,7 @@
 import * as Cesium from 'cesium';
 import { DEG, FT, RAD } from '../sim/math';
+import { runwayFlattener } from './runwayFlatten';
+import { RunwayOverlayProvider } from './runwayOverlay';
 
 export interface RunwayEnd {
   ident: string;
@@ -37,7 +39,18 @@ let airports: Airport[] = [];
 const grid = new Map<string, Airport[]>();
 const cellKey = (lat: number, lon: number) => `${Math.floor(lat)}:${Math.floor(lon)}`;
 
-export async function loadAirports(): Promise<Airport[]> {
+let loading: Promise<Airport[]> | null = null;
+
+/** Loads the airport database once (concurrent callers share the request). */
+export function loadAirports(): Promise<Airport[]> {
+  if (!loading) {
+    loading = fetchAirports();
+    loading.catch(() => (loading = null));
+  }
+  return loading;
+}
+
+async function fetchAirports(): Promise<Airport[]> {
   if (airports.length) return airports;
   const res = await fetch(`${import.meta.env.BASE_URL}data/airports.json`);
   const json = (await res.json()) as { airports: RawAirport[] };
@@ -178,9 +191,9 @@ interface AirportVisual {
   label: Cesium.Label;
 }
 
-const ASPHALT = new Cesium.Color(0.2, 0.2, 0.21, 1);
-const CONCRETE = new Cesium.Color(0.5, 0.5, 0.49, 1);
-const GRASS = new Cesium.Color(0.36, 0.42, 0.26, 0.85);
+const ASPHALT = new Cesium.Color(0.2, 0.2, 0.21, 0.88);
+const CONCRETE = new Cesium.Color(0.5, 0.5, 0.49, 0.82);
+const GRASS = new Cesium.Color(0.36, 0.42, 0.26, 0.45);
 const PAINT = new Cesium.Color(0.95, 0.95, 0.93, 1);
 
 /** 7-segment style glyphs for runway designators: segments as [x0,y0,x1,y1] in a 3x5 cell. */
@@ -200,14 +213,114 @@ const GLYPHS: Record<string, number[][]> = {
   C: [[0, 0, 0.7, 5], [0, 4.4, 3, 5], [0, 0, 3, 0.6]],
 };
 
+
+export interface RunwayShape {
+  /** Corner points (degrees). */
+  pts: { lat: number; lon: number }[];
+  color: Cesium.Color;
+}
+
+/** Surface and markings of a runway as coloured quads (degrees), drawn by the runway overlay. */
+export function runwayShapes(rwy: Runway): { base: RunwayShape[]; paint: RunwayShape[] } {
+  const base: RunwayShape[] = [];
+  const paint: RunwayShape[] = [];
+  const len = distance(rwy.le.lat, rwy.le.lon, rwy.he.lat, rwy.he.lon);
+  if (len < 200) return { base, paint };
+  const hdg = bearing(rwy.le.lat, rwy.le.lon, rwy.he.lat, rwy.he.lon);
+  const width = Math.max(15, rwy.widthFt * FT);
+  // Local runway frame: u along the runway from the LE threshold, v to the right.
+  const pt = (u: number, v: number) => {
+    const p = destination(rwy.le.lat, rwy.le.lon, hdg, u);
+    return destination(p.lat, p.lon, hdg + 90, v);
+  };
+  const addRect = (list: RunwayShape[], u0: number, v0: number, u1: number, v1: number, color: Cesium.Color) =>
+    list.push({ pts: [pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)], color });
+  const instancesBase = base;
+  const instancesPaint = paint;
+  const surface = rwy.hard ? (rwy.widthFt >= 140 ? ASPHALT : CONCRETE) : GRASS;
+  addRect(instancesBase, -30, -width / 2 - 2, len + 30, width / 2 + 2, rwy.hard ? surface : GRASS);
+  if (!rwy.hard) return { base, paint };
+
+    // Markings for both ends (the HE end mirrors the frame).
+    const endMarks = (fromLe: boolean, ident: string, dispM: number) => {
+      const U = (u: number) => (fromLe ? u : len - u);
+      const V = (v: number) => (fromLe ? v : -v);
+      const r = (u0: number, v0: number, u1: number, v1: number) => {
+        const a0 = U(u0), a1 = U(u1), b0 = V(v0), b1 = V(v1);
+        addRect(instancesPaint, Math.min(a0, a1), Math.min(b0, b1), Math.max(a0, a1), Math.max(b0, b1), PAINT);
+      };
+      const t0 = dispM;
+      // Threshold "piano keys".
+      const keys = width >= 45 ? 16 : width >= 30 ? 12 : 8;
+      const kw = Math.min(1.8, (width - 6) / (keys * 2));
+      const span = keys * 2 * kw;
+      for (let i = 0; i < keys; i++) {
+        const v0 = -span / 2 + i * 2 * kw + kw * 0.5;
+        if (Math.abs(v0 + kw / 2) < kw) continue;
+        r(t0 + 6, v0, t0 + 36, v0 + kw);
+      }
+      // Designator.
+      const glyphs = ident.replace(/^0/, '').toUpperCase().split('').filter((c) => GLYPHS[c]);
+      const scale = Math.min(width / 16, 3.2);
+      const gw = 3 * scale, gh = 5 * scale * 1.9;
+      const digits = glyphs.filter((c) => /\d/.test(c));
+      const letters = glyphs.filter((c) => !/\d/.test(c));
+      const drawWord = (word: string[], uBase: number) => {
+        const total = word.length * gw + (word.length - 1) * scale;
+        word.forEach((c, i) => {
+          const vLeft = -total / 2 + i * (gw + scale);
+          for (const [x0, y0, x1, y1] of GLYPHS[c]) {
+            // Glyph y runs along the runway (readable from the approach), x across.
+            r(uBase + y0 * scale * 1.9, vLeft + x0 * scale, uBase + y1 * scale * 1.9, vLeft + x1 * scale);
+          }
+        });
+      };
+      // Seen from the approach the letter sits below the number, i.e. nearer the threshold.
+      if (letters.length) {
+        drawWord(letters, t0 + 50);
+        drawWord(digits, t0 + 50 + gh + 6);
+      } else drawWord(digits, t0 + 50);
+      // Touchdown zone and aiming point.
+      if (len > 1200) {
+        const lw = Math.min(10, width * 0.22);
+        r(t0 + 300, -width * 0.28 - lw, t0 + 360, -width * 0.28);
+        r(t0 + 300, width * 0.28, t0 + 360, width * 0.28 + lw);
+        for (const u of [150, 450, 600]) {
+          if (u + 22 > len / 2) break;
+          r(t0 + u, -width * 0.3 - 3, t0 + u + 22, -width * 0.3);
+          r(t0 + u, width * 0.3, t0 + u + 22, width * 0.3 + 3);
+        }
+      }
+      // Displaced threshold bar.
+      if (dispM > 5) r(t0, -width / 2, t0 + 1.5, width / 2);
+    };
+    const leDisp = rwy.le.displacedFt * FT;
+    const heDisp = rwy.he.displacedFt * FT;
+    endMarks(true, rwy.le.ident, leDisp);
+    endMarks(false, rwy.he.ident, heDisp);
+    // Centre line dashes & edge lines.
+    const start = leDisp + 120, end = len - heDisp - 120;
+    for (let u = start; u + 30 < end; u += 50) addRect(instancesPaint, u, -0.45, u + 30, 0.45, PAINT);
+    if (width >= 30) {
+      addRect(instancesPaint, 0, -width / 2 + 0.3, len, -width / 2 + 1.2, PAINT);
+      addRect(instancesPaint, 0, width / 2 - 1.2, len, width / 2 - 0.3, PAINT);
+    }
+
+  return { base, paint };
+}
+
 export class AirportRenderer {
   private visuals = new Map<string, AirportVisual>();
   private lastUpdate = 0;
   private labels: Cesium.LabelCollection;
   private nightVisible = false;
 
+  private overlay: Cesium.ImageryLayer;
+
   constructor(private scene: Cesium.Scene, private terrain: () => Cesium.TerrainProvider) {
     this.labels = scene.primitives.add(new Cesium.LabelCollection({ scene }));
+    this.overlay = new Cesium.ImageryLayer(new RunwayOverlayProvider() as unknown as Cesium.ImageryProvider, { minimumTerrainLevel: 10 });
+    scene.imageryLayers.add(this.overlay);
   }
 
   update(lat: number, lon: number, now: number, night: boolean, eye: Cesium.Cartesian3): void {
@@ -217,6 +330,9 @@ export class AirportRenderer {
     }
     if (now - this.lastUpdate > 2000) {
       this.lastUpdate = now;
+      // Keep runways above other overlays (OSM aprons / taxiways are added later).
+      const layers = this.scene.imageryLayers;
+      if (layers.indexOf(this.overlay) !== layers.length - 1) layers.raiseToTop(this.overlay);
       const near = nearbyAirports(lat, lon, 35000);
       const keep = new Set(near.map((a) => a.ident));
       for (const [id, v] of this.visuals) {
@@ -248,8 +364,6 @@ export class AirportRenderer {
   }
 
   private build(a: Airport): void {
-    const instancesBase: Cesium.GeometryInstance[] = [];
-    const instancesPaint: Cesium.GeometryInstance[] = [];
     const lights = new Cesium.PointPrimitiveCollection();
     const papiLights = new Cesium.PointPrimitiveCollection();
     lights.show = this.nightVisible;
@@ -262,88 +376,14 @@ export class AirportRenderer {
       if (len < 200) continue;
       const hdg = bearing(rwy.le.lat, rwy.le.lon, rwy.he.lat, rwy.he.lon);
       const width = Math.max(15, rwy.widthFt * FT);
-      // Local runway frame: u along the runway from the LE threshold, v to the right.
       const pt = (u: number, v: number) => {
         const p = destination(rwy.le.lat, rwy.le.lon, hdg, u);
         return destination(p.lat, p.lon, hdg + 90, v);
       };
-      const rect = (u0: number, v0: number, u1: number, v1: number) =>
-        Cesium.Cartesian3.fromDegreesArray([pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)].flatMap((p) => [p.lon, p.lat]));
-      const addRect = (list: Cesium.GeometryInstance[], u0: number, v0: number, u1: number, v1: number, color: Cesium.Color) =>
-        list.push(
-          new Cesium.GeometryInstance({
-            geometry: new Cesium.PolygonGeometry({ polygonHierarchy: new Cesium.PolygonHierarchy(rect(u0, v0, u1, v1)) }),
-            attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
-          }),
-        );
-      const surface = rwy.hard ? (rwy.widthFt >= 140 ? ASPHALT : CONCRETE) : GRASS;
-      addRect(instancesBase, -30, -width / 2 - 2, len + 30, width / 2 + 2, rwy.hard ? surface : GRASS);
       if (!rwy.hard) continue;
-
-      // Markings for both ends (the HE end mirrors the frame).
-      const endMarks = (fromLe: boolean, ident: string, dispM: number) => {
-        const U = (u: number) => (fromLe ? u : len - u);
-        const V = (v: number) => (fromLe ? v : -v);
-        const r = (u0: number, v0: number, u1: number, v1: number) => {
-          const a0 = U(u0), a1 = U(u1), b0 = V(v0), b1 = V(v1);
-          addRect(instancesPaint, Math.min(a0, a1), Math.min(b0, b1), Math.max(a0, a1), Math.max(b0, b1), PAINT);
-        };
-        const t0 = dispM;
-        // Threshold "piano keys".
-        const keys = width >= 45 ? 16 : width >= 30 ? 12 : 8;
-        const kw = Math.min(1.8, (width - 6) / (keys * 2));
-        const span = keys * 2 * kw;
-        for (let i = 0; i < keys; i++) {
-          const v0 = -span / 2 + i * 2 * kw + kw * 0.5;
-          if (Math.abs(v0 + kw / 2) < kw) continue;
-          r(t0 + 6, v0, t0 + 36, v0 + kw);
-        }
-        // Designator.
-        const glyphs = ident.replace(/^0/, '').toUpperCase().split('').filter((c) => GLYPHS[c]);
-        const scale = Math.min(width / 16, 3.2);
-        const gw = 3 * scale, gh = 5 * scale * 1.9;
-        const digits = glyphs.filter((c) => /\d/.test(c));
-        const letters = glyphs.filter((c) => !/\d/.test(c));
-        const drawWord = (word: string[], uBase: number) => {
-          const total = word.length * gw + (word.length - 1) * scale;
-          word.forEach((c, i) => {
-            const vLeft = -total / 2 + i * (gw + scale);
-            for (const [x0, y0, x1, y1] of GLYPHS[c]) {
-              // Glyph y runs along the runway (readable from the approach), x across.
-              r(uBase + y0 * scale * 1.9, vLeft + x0 * scale, uBase + y1 * scale * 1.9, vLeft + x1 * scale);
-            }
-          });
-        };
-        // Seen from the approach the letter sits below the number, i.e. nearer the threshold.
-        if (letters.length) {
-          drawWord(letters, t0 + 50);
-          drawWord(digits, t0 + 50 + gh + 6);
-        } else drawWord(digits, t0 + 50);
-        // Touchdown zone and aiming point.
-        if (len > 1200) {
-          const lw = Math.min(10, width * 0.22);
-          r(t0 + 300, -width * 0.28 - lw, t0 + 360, -width * 0.28);
-          r(t0 + 300, width * 0.28, t0 + 360, width * 0.28 + lw);
-          for (const u of [150, 450, 600]) {
-            if (u + 22 > len / 2) break;
-            r(t0 + u, -width * 0.3 - 3, t0 + u + 22, -width * 0.3);
-            r(t0 + u, width * 0.3, t0 + u + 22, width * 0.3 + 3);
-          }
-        }
-        // Displaced threshold bar.
-        if (dispM > 5) r(t0, -width / 2, t0 + 1.5, width / 2);
-      };
       const leDisp = rwy.le.displacedFt * FT;
       const heDisp = rwy.he.displacedFt * FT;
-      endMarks(true, rwy.le.ident, leDisp);
-      endMarks(false, rwy.he.ident, heDisp);
-      // Centre line dashes & edge lines.
       const start = leDisp + 120, end = len - heDisp - 120;
-      for (let u = start; u + 30 < end; u += 50) addRect(instancesPaint, u, -0.45, u + 30, 0.45, PAINT);
-      if (width >= 30) {
-        addRect(instancesPaint, 0, -width / 2 + 0.3, len, -width / 2 + 1.2, PAINT);
-        addRect(instancesPaint, 0, width / 2 - 1.2, len, width / 2 - 0.3, PAINT);
-      }
 
       // Lights.
       const edge = (u: number, side: number, color: Cesium.Color) => {
@@ -389,20 +429,9 @@ export class AirportRenderer {
       }
     }
 
+    // Runway surfaces and markings are drawn by the runway imagery overlay (lit, shadowed, and
+    // draped exactly on the flattened terrain at every level of detail).
     const ground: Cesium.GroundPrimitive[] = [];
-    const mk = (instances: Cesium.GeometryInstance[]) => {
-      if (!instances.length) return;
-      const prim = new Cesium.GroundPrimitive({
-        geometryInstances: instances,
-        appearance: new Cesium.PerInstanceColorAppearance({ flat: true, translucent: false }),
-        classificationType: Cesium.ClassificationType.BOTH,
-        asynchronous: true,
-      });
-      this.scene.groundPrimitives.add(prim);
-      ground.push(prim);
-    };
-    mk(instancesBase);
-    mk(instancesPaint);
 
     const label = this.labels.add({
       position: Cesium.Cartesian3.fromDegrees(a.lon, a.lat, a.elevFt * FT + 120),
@@ -426,10 +455,17 @@ export class AirportRenderer {
     const refs = papiGroups.map((g) => Cesium.Cartographic.fromDegrees(g.lon, g.lat));
     Cesium.sampleTerrain(this.terrain(), 13, [...cartos, ...refs])
       .catch(() => [...cartos, ...refs].map((c) => ((c.height = a.elevFt * FT), c)))
-      .then((res) => {
+      .then(async (res) => {
         if (!this.visuals.has(a.ident)) return;
         const fallback = a.elevFt * FT;
         for (const c of res) if (!Number.isFinite(c.height)) c.height = fallback;
+        // Lights on and around runways sit on the flattened runway surface, not the coarse mesh.
+        if (runwayFlattener.ready) {
+          const near = runwayFlattener.query(a.lon - 0.1, a.lat - 0.1, a.lon + 0.1, a.lat + 0.1);
+          await runwayFlattener.resolve(near);
+          if (!this.visuals.has(a.ident)) return;
+          for (const c of res) c.height = runwayFlattener.apply(c.longitude * RAD, c.latitude * RAD, c.height, near);
+        }
         const groupPts: Cesium.PointPrimitive[][] = papiGroups.map(() => []);
         lightPositions.forEach((l, i) => {
           const c = res[i];
