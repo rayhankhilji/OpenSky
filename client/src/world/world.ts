@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { ION_TOKEN } from '../config';
+import { ARCGIS_KEY, ION_TOKEN } from '../config';
 import { DEG, KT, RAD, v3, vadd, vscale, type V3 } from '../sim/math';
 import type { PhysEnv } from '../sim/types';
 import { createTerrarium, type Terrarium } from './terrarium';
@@ -13,10 +13,33 @@ export interface WeatherSettings {
   visibility: number; // km
 }
 
+export type Quality = 'low' | 'medium' | 'high' | 'ultra';
+
 export interface GraphicsSettings {
-  quality: 'low' | 'medium' | 'high' | 'ultra';
-  shadows: boolean;
+  preset: Quality | 'custom';
+  /** Render resolution relative to the device's pixels (0.5 - 1.5). */
+  renderScale: number;
+  /** 1 (low) .. 4 (ultra) terrain & imagery detail. */
+  terrainDetail: number;
+  antialiasing: 'off' | 'fxaa' | 'msaa2' | 'msaa4' | 'msaa8';
+  shadows: 'off' | 'low' | 'high';
+  ambientOcclusion: boolean;
+  bloom: boolean;
+  hdr: boolean;
+  lensFlare: boolean;
+  clouds: 'off' | 'low' | 'high';
+  /** 0 = unlimited. */
+  fpsCap: 0 | 30 | 60;
+  showFps: boolean;
+  // World detail (OpenStreetMap layers, night lights, Cesium ion content).
   buildings: boolean;
+  buildingRange: number; // km
+  roads: boolean;
+  trees: boolean;
+  airportDetail: boolean;
+  water: boolean;
+  nightLights: boolean;
+  ionBuildings: boolean;
   photorealistic: boolean;
 }
 
@@ -47,7 +70,10 @@ export class World {
     } else {
       this.terrarium = createTerrarium();
       terrainProvider = this.terrarium.provider;
-      baseLayer = new Cesium.ImageryLayer(
+      if (ARCGIS_KEY) Cesium.ArcGisMapService.defaultAccessToken = ARCGIS_KEY;
+      baseLayer = ARCGIS_KEY
+        ? Cesium.ImageryLayer.fromProviderAsync(Cesium.ArcGisMapServerImageryProvider.fromBasemapType(Cesium.ArcGisBaseMapType.SATELLITE), {})
+        : new Cesium.ImageryLayer(
         new Cesium.UrlTemplateImageryProvider({
           url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
           maximumLevel: 19,
@@ -98,33 +124,135 @@ export class World {
     scene.camera.frustum.near = 0.1;
     (scene as unknown as { logarithmicDepthBuffer: boolean }).logarithmicDepthBuffer = true;
     this.viewer.clock.multiplier = 1;
-    this.applyQuality('high');
+    // Satellite imagery is shot in haze; a touch more contrast and less gamma reads as real light.
+    const base = this.viewer.imageryLayers.get(0);
+    if (base) {
+      base.contrast = 1.08;
+      base.gamma = 1.05;
+      base.saturation = 1.05;
+      base.nightAlpha = 0.35;
+    }
+    globe.lightingFadeOutDistance = 6.5e6;
+    globe.nightFadeInDistance = 9e6;
   }
 
-  applyQuality(q: GraphicsSettings['quality']): void {
+  /** Apply every rendering option. Cheap to call repeatedly (only changed state costs anything). */
+  applyGraphics(g: GraphicsSettings): void {
+    const scene = this.scene;
+    const globe = scene.globe;
+    const stages = scene.postProcessStages;
     const dpr = window.devicePixelRatio || 1;
-    // useBrowserRecommendedResolution=true renders at CSS pixels; false renders at device pixels.
-    const table = {
-      low: { sse: 4, native: false, scale: 0.8, msaa: 1, cache: 300 },
-      medium: { sse: 2.5, native: false, scale: 1, msaa: 2, cache: 500 },
-      high: { sse: 2, native: true, scale: Math.min(1, 1.5 / dpr), msaa: 4, cache: 800 },
-      ultra: { sse: 1.4, native: true, scale: 1, msaa: 4, cache: 1200 },
-    }[q];
-    this.scene.globe.maximumScreenSpaceError = table.sse;
+    // Render at device pixels times the chosen scale (capped so 4K/retina screens stay fast).
+    this.viewer.useBrowserRecommendedResolution = false;
+    this.viewer.resolutionScale = Math.min(g.renderScale, 2.6 / dpr);
+    const sse = [3.5, 2.4, 1.8, 1.25][Math.max(0, Math.min(3, Math.round(g.terrainDetail) - 1))];
+    globe.maximumScreenSpaceError = sse;
     // Low, horizon-level views need many tiles; a small cache makes the globe thrash between levels.
-    this.scene.globe.tileCacheSize = table.cache;
-    this.viewer.useBrowserRecommendedResolution = !table.native;
-    this.viewer.resolutionScale = table.scale;
-    this.scene.msaaSamples = table.msaa;
+    globe.tileCacheSize = [300, 500, 800, 1200][Math.max(0, Math.min(3, Math.round(g.terrainDetail) - 1))];
+    globe.loadingDescendantLimit = 20;
+
+    // Anti-aliasing.
+    const msaa = { off: 1, fxaa: 1, msaa2: 2, msaa4: 4, msaa8: 8 }[g.antialiasing];
+    scene.msaaSamples = scene.msaaSupported ? msaa : 1;
+    stages.fxaa.enabled = g.antialiasing === 'fxaa' || (!scene.msaaSupported && g.antialiasing !== 'off');
+
+    // Shadows from the sun on the aircraft, buildings and terrain.
+    const on = g.shadows !== 'off';
+    this.viewer.shadows = on;
+    if (on) {
+      const sm = scene.shadowMap;
+      sm.softShadows = g.shadows === 'high';
+      sm.size = g.shadows === 'high' ? 4096 : 2048;
+      sm.maximumDistance = g.shadows === 'high' ? 2500 : 700;
+      sm.darkness = 0.35;
+      sm.fadingEnabled = true;
+    }
+    this.viewer.terrainShadows = on ? Cesium.ShadowMode.RECEIVE_ONLY : Cesium.ShadowMode.DISABLED;
+
+    // High dynamic range with a filmic curve: deeper skies, bright sun glints, no blown-out snow.
+    scene.highDynamicRange = g.hdr;
+    if (g.hdr) {
+      stages.tonemapper = Cesium.Tonemapper.PBR_NEUTRAL;
+      stages.exposure = 1.0;
+    }
+
+    const ao = stages.ambientOcclusion;
+    ao.enabled = g.ambientOcclusion;
+    if (g.ambientOcclusion) {
+      ao.uniforms.intensity = 2.2;
+      ao.uniforms.bias = 0.12;
+      ao.uniforms.lengthCap = 0.12;
+      ao.uniforms.directionCount = 8;
+      ao.uniforms.stepCount = 24;
+      ao.uniforms.stepSize = 1.0;
+      ao.uniforms.blurStepSize = 0.86;
+    }
+
+    const bloom = stages.bloom;
+    bloom.enabled = g.bloom;
+    if (g.bloom) {
+      // Only very bright things (sun glint, lights) should bloom.
+      bloom.uniforms.glowOnly = false;
+      bloom.uniforms.contrast = 119;
+      bloom.uniforms.brightness = -0.42;
+      bloom.uniforms.delta = 0.9;
+      bloom.uniforms.sigma = 2.6;
+      bloom.uniforms.stepSize = 1.0;
+    }
+
+    if (g.lensFlare && !this.lensFlare) {
+      const lf = Cesium.PostProcessStageLibrary.createLensFlareStage();
+      lf.uniforms.intensity = 1.6;
+      lf.uniforms.distortion = 12;
+      lf.uniforms.ghostDispersal = 0.36;
+      lf.uniforms.haloWidth = 0.42;
+      lf.uniforms.dirtAmount = 0.25;
+      lf.uniforms.earthRadius = Cesium.Ellipsoid.WGS84.maximumRadius;
+      this.lensFlare = stages.add(lf);
+    }
+    if (this.lensFlare) this.lensFlare.enabled = g.lensFlare;
+
+    this.viewer.targetFrameRate = g.fpsCap > 0 ? g.fpsCap : (undefined as unknown as number);
+    this.cloudQuality = g.clouds;
+    if (g.clouds === 'off' && this.clouds) this.clouds.show = false;
+    this.cloudSettings.cover = -1; // rebuild clouds with the new density
+    this.setNightLights(g.nightLights);
   }
 
+  /** @deprecated transitional: use applyGraphics. */
+  applyQuality(q: Quality): void {
+    const t = { low: 1, medium: 2, high: 3, ultra: 4 }[q];
+    this.scene.globe.maximumScreenSpaceError = [3.5, 2.4, 1.8, 1.25][t - 1];
+    this.scene.globe.tileCacheSize = [300, 500, 800, 1200][t - 1];
+  }
+
+  /** @deprecated transitional: use applyGraphics. */
   setShadows(on: boolean): void {
     this.viewer.shadows = on;
-    this.scene.shadowMap.softShadows = true;
-    this.scene.shadowMap.size = 2048;
-    this.scene.shadowMap.maximumDistance = 800;
-    this.scene.shadowMap.darkness = 0.4;
-    this.viewer.terrainShadows = on ? Cesium.ShadowMode.RECEIVE_ONLY : Cesium.ShadowMode.DISABLED;
+  }
+
+  private lensFlare: Cesium.PostProcessStage | Cesium.PostProcessStageComposite | null = null;
+  private cloudQuality: GraphicsSettings['clouds'] = 'high';
+  private nightLayer: Cesium.ImageryLayer | null = null;
+
+  /** NASA Black Marble city lights, blended in on the night side of the globe. */
+  private setNightLights(on: boolean): void {
+    // Cesium ion's Bing imagery may not be combined with non-Bing imagery, so no overlay with ion.
+    if (this.hasIon) on = false;
+    if (on && !this.nightLayer) {
+      const provider = new Cesium.UrlTemplateImageryProvider({
+        url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png',
+        maximumLevel: 8,
+        credit: new Cesium.Credit('Night lights: NASA Earth Observatory / GIBS (VIIRS Black Marble)', false),
+      });
+      const layer = this.viewer.imageryLayers.addImageryProvider(provider);
+      layer.dayAlpha = 0;
+      layer.nightAlpha = 0.9;
+      layer.brightness = 1.6;
+      layer.contrast = 1.25;
+      this.nightLayer = layer;
+    }
+    if (this.nightLayer) this.nightLayer.show = on;
   }
 
   async setBuildings(on: boolean): Promise<void> {
@@ -313,6 +441,27 @@ export class World {
     return this.groundHeight(Cesium.Cartographic.fromDegrees(lon, lat)) !== undefined;
   }
 
+  /**
+   * Batched terrain heights for [lon0, lat0, lon1, lat1, ...] (degrees) from the most detailed
+   * terrain data (not what the globe currently renders); NaN where unavailable. Used by the OSM
+   * city layer to seat buildings.
+   */
+  async sampleHeights(lonlat: Float64Array): Promise<Float64Array> {
+    if (this.terrarium) return this.terrarium.sampleHeights(lonlat);
+    const n = lonlat.length >> 1;
+    const out = new Float64Array(n).fill(NaN);
+    const cartos = Array.from({ length: n }, (_, i) => Cesium.Cartographic.fromDegrees(lonlat[2 * i], lonlat[2 * i + 1]));
+    try {
+      const res = await Cesium.sampleTerrainMostDetailed(this.scene.terrainProvider, cartos);
+      res.forEach((c, i) => {
+        if (Number.isFinite(c.height)) out[i] = c.height;
+      });
+    } catch {
+      // Leave NaN: the caller retries later.
+    }
+    return out;
+  }
+
   /** Maintain a field of cumulus clouds around the aircraft. */
   updateClouds(pos: V3, groundElevation: number): void {
     const cover = this.weather.clouds;
@@ -327,10 +476,11 @@ export class World {
       this.clouds = new Cesium.CloudCollection({ noiseDetail: 16, noiseOffset: Cesium.Cartesian3.ZERO });
       this.scene.primitives.add(this.clouds);
     }
+    this.clouds.show = this.cloudQuality !== 'off';
     this.clouds.removeAll();
-    if (cover <= 0.01) return;
+    if (cover <= 0.01 || this.cloudQuality === 'off') return;
     const carto = Cesium.Cartographic.fromCartesian(c);
-    const count = Math.round(40 + cover * 260);
+    const count = Math.round((40 + cover * 260) * (this.cloudQuality === 'low' ? 0.45 : 1));
     const radius = 45000;
     let seed = Math.floor(carto.longitude * 1000) * 7919 + Math.floor(carto.latitude * 1000) * 104729;
     const rand = () => {

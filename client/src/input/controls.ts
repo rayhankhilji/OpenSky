@@ -20,12 +20,15 @@ export type Action =
   | 'parkingBrake'
   | 'players'
   | 'fbw'
-  | 'sound';
+  | 'sound'
+  | 'instruments'
+  | 'hideHud';
 
 export interface ControlSettings {
   keyboardRate: number; // how fast keys deflect controls (per second)
   mouseSensitivity: number;
   invertPitch: boolean;
+  deadzone: number;
 }
 
 const AXIS_KEYS = {
@@ -63,15 +66,22 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyB: 'parkingBrake',
   KeyY: 'fbw',
   KeyU: 'sound',
+  KeyI: 'instruments',
+  F1: 'hideHud',
 };
+
+/** Digit keys 1..0 select camera views directly. */
+const DIGITS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
 
 export class Controls {
   readonly inputs: ControlInputs = defaultInputs();
-  settings: ControlSettings = { keyboardRate: 2.2, mouseSensitivity: 1, invertPitch: false };
+  settings: ControlSettings = { keyboardRate: 2.2, mouseSensitivity: 1, invertPitch: false, deadzone: 0.08 };
   mouseYoke = false;
   enabled = true;
   smoke = false;
   onAction: (a: Action, shift: boolean) => void = () => {};
+  /** Digit 1..0 pressed: index 0..9. */
+  onViewKey: (index: number) => void = () => {};
   gamepadName = '';
 
   private keys = new Set<string>();
@@ -116,10 +126,15 @@ export class Controls {
       this.onAction('players', e.shiftKey);
       return;
     }
+    const digit = DIGITS.indexOf(e.code);
+    if (digit >= 0 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      this.onViewKey(digit);
+      return;
+    }
     let action = ACTION_KEYS[e.code];
     if (e.code === 'KeyF' && e.shiftKey) action = 'flapsUp';
     if (action) {
-      if (action === 'chat' || action === 'menu' || action === 'help') e.preventDefault();
+      if (action === 'chat' || action === 'menu' || action === 'help' || action === 'hideHud') e.preventDefault();
       this.onAction(action, e.shiftKey);
       this.applyAction(action);
     }
@@ -218,7 +233,8 @@ export class Controls {
     for (const gp of pads) {
       if (!gp || !gp.connected) continue;
       this.gamepadName = gp.id;
-      const dz = (v: number) => (Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92);
+      const d = clamp(this.settings.deadzone, 0, 0.5);
+      const dz = (v: number) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d));
       const expo = (v: number) => Math.sign(v) * (0.35 * Math.abs(v) + 0.65 * v * v);
       const ax = gp.axes;
       const gRoll = expo(dz(ax[0] ?? 0));
