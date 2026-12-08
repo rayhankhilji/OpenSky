@@ -11,6 +11,7 @@ import { AircraftVisual, type VisualState } from './render/aircraftVisual';
 import { CameraController, CAMERA_LABELS, CAMERA_MODES, type CameraMode } from './render/camera';
 import { FlightModel, type Telemetry } from './sim/flightModel';
 import { DEG, FT, KT, qfromBasis, RAD, v3, vadd, vcross, vdot, vscale, type V3 } from './sim/math';
+import { JsbFlightModel } from './sim/jsbFlightModel';
 import { defaultAutopilot, type AircraftDef, type PhysEnv } from './sim/types';
 import { Hud, type Tool } from './ui/hud';
 import { Menu } from './ui/menu';
@@ -47,7 +48,8 @@ class Game {
   city!: CityLayer;
 
   def: AircraftDef = aircraftById(this.settings.aircraft);
-  fm: FlightModel | null = null;
+  fm: FlightModel | JsbFlightModel | null = null;
+  private jsbCache = new Map<string, Promise<JsbFlightModel>>();
   visual: AircraftVisual | null = null;
   cockpit: CockpitRenderer | null = null;
   env: PhysEnv | null = null;
@@ -286,7 +288,26 @@ class Game {
     loading.classList.add('hidden');
 
     // Build the aircraft.
-    const fm = new FlightModel(def);
+    let fm: FlightModel | JsbFlightModel;
+    if (def.jsbsim) {
+      $('loading-text').textContent = 'Loading JSBSim flight dynamics…';
+      loading.classList.remove('hidden');
+      let p = this.jsbCache.get(def.jsbsim);
+      if (!p) {
+        p = JsbFlightModel.create(def, def.jsbsim);
+        this.jsbCache.set(def.jsbsim, p);
+        p.catch(() => this.jsbCache.delete(def.jsbsim!));
+      }
+      try {
+        fm = await p;
+      } catch (e) {
+        console.error('JSBSim failed to load, falling back to the built-in model', e);
+        fm = new FlightModel(def);
+      }
+      loading.classList.add('hidden');
+    } else {
+      fm = new FlightModel(def);
+    }
     fm.autoRudder = this.settings.controls.autoRudder;
     let alt: number;
     let pitch = 0;

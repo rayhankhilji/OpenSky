@@ -148,6 +148,10 @@ export interface AircraftDef {
   speeds: { vr: number; vref: number; cruise: number; vne: number; stall: number };
   /** Autopilot vertical speed limit (m/s). */
   apMaxVs: number;
+  /** When set, the aircraft flies on JSBSim with this model from public/jsbsim/data. */
+  jsbsim?: string;
+  /** When set, the exterior and cockpit come from a converted FlightGear model in public/aircraft/<id>/. */
+  fgModel?: string;
 }
 
 export interface ControlInputs {

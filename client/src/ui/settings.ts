@@ -105,7 +105,7 @@ function detectPreset(): Quality {
 export function defaultSettings(): Settings {
   return {
     callsign: '',
-    aircraft: 'trainer',
+    aircraft: 'c172p',
     livery: 'classic',
     airport: 'KSFO',
     runway: '',
